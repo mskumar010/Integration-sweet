@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>IntegrationHelper - Phase 3 Live Browser Verification</title>
+  <style>
+    :root {
+      --ih-bg: #f8fafc;
+      --ih-surface: #ffffff;
+      --ih-border: #e2e8f0;
+      --ih-text: #0f172a;
+      --ih-text-muted: #64748b;
+      --ih-primary: #0070f2;
+    }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--ih-bg);
+      color: var(--ih-text);
+    }
+    .header {
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--ih-border);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    .card {
+      background: var(--ih-surface);
+      border: 1px solid var(--ih-border);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .card h3 {
+      margin: 0 0 12px 0;
+      font-size: 16px;
+      color: #1e293b;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h2 style="margin: 0 0 4px 0;">IntegrationHelper — Phase 3 Live Browser Test Suite</h2>
+    <p style="margin: 0; color: var(--ih-text-muted); font-size: 13px;">Real-time validation of KeystoreView, IflwParser Where-Used Search, and DataStoreClient Base64 engine.</p>
+  </div>
+
+  <div class="grid">
+    <!-- 1. Keystore Monitor UI -->
+    <div class="card" style="grid-column: span 2;">
+      <h3>1. Keystore Expiry Monitor (Interactive Table)</h3>
+      <div id="keystore-root" style="border: 1px solid var(--ih-border); border-radius: 6px; min-height: 240px;"></div>
+    </div>
+
+    <!-- 2. Where-Used & Deep-Search -->
+    <div class="card">
+      <h3>2. Where-Used & Deep Search Engine</h3>
+      <input type="search" id="search-input" placeholder="Type ProcessDirect endpoint or script name..." style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--ih-border); border-radius: 4px; margin-bottom: 12px;">
+      <div id="search-results"></div>
+    </div>
+
+    <!-- 3. In-Browser Data Store & JMS Decoder -->
+    <div class="card">
+      <h3>3. Data Store & JMS Payload Inspector</h3>
+      <div id="datastore-root"></div>
+    </div>
+  </div>
+
+  <script src="/tests/fixtures/test-phase3.bundle.js"></script>
+</body>
+</html>

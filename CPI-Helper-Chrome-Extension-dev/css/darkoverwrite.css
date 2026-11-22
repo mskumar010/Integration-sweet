@@ -1,0 +1,10 @@
+/* ace editor overwrites for dark mode */
+.ace_dark {
+  .ace_scrollbar {
+    background: slategrey;
+  }
+
+  .ace_scrollbar-inner {
+    background: black;
+  }
+}

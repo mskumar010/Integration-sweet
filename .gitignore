@@ -1,0 +1,8 @@
+CPI-Helper-Chrome-Extension-dev
+Dark-CPI-Web-Extension
+node_modules/
+.node/
+dist/
+*.zip
+.vite/
+.DS_Store

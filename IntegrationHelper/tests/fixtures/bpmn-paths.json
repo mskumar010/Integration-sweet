@@ -1,0 +1,8 @@
+{
+  "simpleHorizontal": "M 100 100 L 250 100",
+  "simpleVertical": "M 50 20 L 50 180",
+  "orthogonalElbow": "M 100 100 L 120 100 L 120 220 L 250 220",
+  "shortSegmentsOnly": "M 0 0 L 10 0 L 10 10 L 0 10 Z",
+  "complexBpmnFlow": "M 200 150 H 260 V 300 H 450",
+  "diagonalFlow": "M 0 0 L 60 80"
+}

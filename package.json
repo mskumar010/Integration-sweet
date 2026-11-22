@@ -1,0 +1,22 @@
+{
+  "name": "integration-helper-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix IntegrationHelper run build",
+    "typecheck": "npm --prefix IntegrationHelper run typecheck",
+    "test": "npm --prefix IntegrationHelper run test"
+  },
+  "workspaces": [
+    "IntegrationHelper"
+  ],
+  "devDependencies": {
+    "@types/chrome": "^0.0.280",
+    "@types/node": "^22.20.5",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^2.1.9"
+  }
+}

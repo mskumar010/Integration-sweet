@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- fetched with the stylesheet instead of after the first layout, so text and icons do not pop in -->
+    <link rel="preload" href="/lib/fonts/LatoLatin-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/lib/fonts/LatoLatin-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/lib/icons/icons.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="popup.css" />
+    <!-- not deferred on purpose: applies the stored zoom level before the first paint -->
+    <script src="/common/jump-targets.js"></script>
+    <script src="popup.js"></script>
+  </head>
+
+  <body>
+    <header class="topbar" id="cpiHelper_contentheader">
+      <div class="brand">
+        <img src="/images/v5/32.png" alt="" width="20" height="20" />
+        <span>CPI Helper</span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn" data-tab="one" role="tab"><i class="history icon" aria-hidden="true"></i><span>Last Visited</span></button>
+        <button class="tab-btn" data-tab="two" role="tab"><i class="linkify icon" aria-hidden="true"></i><span>Links</span></button>
+        <button class="tab-btn" data-tab="three" role="tab"><i class="cog icon" aria-hidden="true"></i><span>Settings</span></button>
+        <button class="tab-btn" data-tab="four" role="tab"><i class="info circle icon" aria-hidden="true"></i><span>Info</span></button>
+      </nav>
+      <a class="version cpihelper_version" href="https://github.com/dbeck121/CPI-Helper-Chrome-Extension" target="_blank" rel="noreferrer"></a>
+    </header>
+
+    <main>
+      <section class="panel" data-tab="one" id="lastVisitedIflows" role="tabpanel">
+        <div class="notice">Please visit a SAP Cloud Integration page to see last visited artifacts.</div>
+      </section>
+
+      <section class="panel" data-tab="two" role="tabpanel">
+        <div id="tenantUrls"></div>
+
+        <h2 class="group-title"><i class="external alternate icon" aria-hidden="true"></i>General Links<span class="group-note">*</span></h2>
+        <div class="link-grid">
+          <a class="card" target="_blank" rel="noreferrer" href="https://help.sap.com/viewer/product/CLOUD_INTEGRATION/Cloud/"><i class="question circle icon" aria-hidden="true"></i><span>SAP CPI Help</span></a>
+          <a class="card" target="_blank" rel="noreferrer" href="https://help.sap.com/viewer/product/CLOUD_INTEGRATION/Cloud/en-US?task=develop_task"><i class="code icon" aria-hidden="true"></i><span>SAP CPI Development</span></a>
+          <a class="card" target="_blank" rel="noreferrer" href="https://blogs.sap.com/2020/03/05/cpi-chrome-plugin-to-enhance-sap-cloud-platform-integration-usability/"
+            ><i class="file alternate icon" aria-hidden="true"></i><span>CPI Helper Blog Post</span></a
+          >
+          <a class="card" target="_blank" rel="noreferrer" href="https://groovyide.com/cpi"><i class="terminal icon" aria-hidden="true"></i><span>Groovy IDE</span></a>
+          <a class="card" target="_blank" rel="noreferrer" href="https://kangoolutions.com/blog/"><i class="newspaper icon" aria-hidden="true"></i><span>CPI Helper Blog</span></a>
+          <a class="card" target="_blank" rel="noreferrer" href="https://help.sap.com/docs/cloud-integration/sap-cloud-integration/headers-and-exchange-properties-provided-by-integration-framework?trk=feed-detail_comments-list_comment-text"
+            ><i class="list icon" aria-hidden="true"></i><span>Internal Headers and Properties</span></a
+          >
+        </div>
+
+        <div class="notice muted">
+          <p>
+            For news and interesting blog posts about SAP CI, please <b>follow our <a href="https://www.linkedin.com/company/kangoolutions" target="_blank" rel="noreferrer">company LinkedIn page</a></b
+            >.
+          </p>
+          <p>
+            This plugin is developed by <a href="https://www.linkedin.com/in/dominic-beckbauer-515894188/" target="_blank" rel="noreferrer">Dominic Beckbauer</a> and
+            <a href="https://kangoolutions.com" target="_blank" rel="noreferrer">kangoolutions</a>. Feel free to contribute on our <a href="https://github.com/dbeck121/CPI-Helper-Chrome-Extension" target="_blank" rel="noreferrer">GitHub page</a>.
+          </p>
+        </div>
+      </section>
+
+      <section class="panel" data-tab="three" id="tenantSettings" role="tabpanel">
+        <div class="notice">Please visit a SAP Cloud Integration page to see tenant settings.</div>
+      </section>
+
+      <section class="panel" data-tab="four" role="tabpanel">
+        <h2 class="group-title"><i class="info circle icon" aria-hidden="true"></i>About</h2>
+        <div class="notice muted">
+          <p>License: <a href="https://www.gnu.org/licenses/gpl-3.0.en.html#license-text" target="_blank" rel="noreferrer">GNU GPL v3</a></p>
+          <p>*we are not responsible for the content of external links</p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

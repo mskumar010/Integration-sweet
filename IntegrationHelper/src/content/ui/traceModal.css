@@ -1,0 +1,234 @@
+/**
+ * Big-Screen Floating Modal for CPI Helper Inline Trace Details.
+ * Rendered centered on screen with dark backdrop blur.
+ * Recreates exact CPI Helper tabbed inspection view.
+ */
+
+.ih-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999999;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  color: #1d2d3e;
+}
+
+.ih-modal-dialog {
+  width: 92vw;
+  max-width: 1060px;
+  height: 85vh;
+  max-height: 860px;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #d5d9e0;
+}
+
+/* Modal Header */
+.ih-modal-header {
+  height: 48px;
+  min-height: 48px;
+  background: #f7f8fa;
+  border-bottom: 1px solid #d5d9e0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+}
+
+.ih-modal-title-area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ih-modal-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1d2d3e;
+}
+
+.ih-modal-step-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #e1f4ff;
+  color: #0070f2;
+  border: 1px solid #b3dcff;
+}
+
+.ih-modal-close-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 4px;
+  color: #556b82;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ih-modal-close-btn:hover {
+  background: #eaecee;
+  color: #1d2d3e;
+}
+
+/* Modal Tabs Navigation */
+.ih-modal-tabs-bar {
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border-bottom: 1px solid #d5d9e0;
+  padding: 0 12px;
+  gap: 4px;
+}
+
+.ih-modal-tab-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #556b82;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ih-modal-tab-btn:hover {
+  color: #0070f2;
+}
+
+.ih-modal-tab-btn.ih-active {
+  color: #0070f2;
+  border-bottom-color: #0070f2;
+}
+
+/* Modal Body Content */
+.ih-modal-body {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  background: #ffffff;
+}
+
+/* Modal Tables */
+.ih-modal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ih-modal-table th {
+  text-align: left;
+  padding: 8px 12px;
+  background: #f4f5f7;
+  border-bottom: 2px solid #d5d9e0;
+  color: #1d2d3e;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+}
+
+.ih-modal-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid #e5e8ed;
+  color: #1d2d3e;
+  word-break: break-all;
+}
+
+.ih-modal-table tr:hover td {
+  background: #f9fafb;
+}
+
+/* Payload Code View */
+.ih-modal-payload-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.ih-modal-payload-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.ih-modal-code {
+  flex: 1;
+  background: #f8f9fa;
+  border: 1px solid #d5d9e0;
+  border-radius: 4px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow: auto;
+}
+
+/* Modal Footer */
+.ih-modal-footer {
+  height: 52px;
+  min-height: 52px;
+  background: #f7f8fa;
+  border-top: 1px solid #d5d9e0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+}
+
+.ih-modal-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ih-modal-btn {
+  padding: 6px 14px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #bcc3ca;
+  background: #ffffff;
+  color: #0064d9;
+  transition: all 0.15s ease;
+}
+
+.ih-modal-btn:hover {
+  background: #eaecee;
+}
+
+.ih-modal-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ih-modal-btn-primary {
+  background: #0070f2;
+  border-color: #0070f2;
+  color: #ffffff;
+}
+
+.ih-modal-btn-primary:hover {
+  background: #0056b3;
+}

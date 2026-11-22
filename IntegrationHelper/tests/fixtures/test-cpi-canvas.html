@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SAP Cloud Integration - [DEV] Order_Processing_Flow</title>
+  <link rel="stylesheet" href="../../dist/content/style.css">
+  <style>
+    :root {
+      --sapShellBg: #354a5f;
+      --sapCanvasBg: #f7f9fa;
+      --sapStepBg: #ffffff;
+      --sapStepBorder: #6a6d70;
+      --sapStepText: #32363a;
+      --sapSequenceFlow: #0070f2;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--sapCanvasBg);
+      color: var(--sapStepText);
+      overflow-x: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* SAP UI5 Shell Header */
+    #shell--toolHeader {
+      height: 48px;
+      background-color: var(--sapShellBg);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+      position: relative;
+      z-index: 100;
+    }
+
+    .shell-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .shell-badge {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: normal;
+    }
+
+    /* Subheader / Breadcrumbs */
+    .cpi-subheader {
+      height: 40px;
+      background: #ffffff;
+      border-bottom: 1px solid #d9d9d9;
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      font-size: 13px;
+      gap: 8px;
+    }
+
+    .cpi-subheader a {
+      color: #0070f2;
+      text-decoration: none;
+    }
+
+    /* Main Canvas Area */
+    .cpi-canvas-container {
+      flex: 1;
+      position: relative;
+      background-color: #f7f9fa;
+      background-image: radial-gradient(#d0d4d8 1px, transparent 1px);
+      background-size: 20px 20px;
+      overflow: auto;
+      padding: 40px;
+    }
+
+    /* SVG Canvas styling */
+    svg.cpi-bpmn-svg {
+      background: transparent;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.06));
+    }
+
+    .bpmn-step-rect {
+      fill: #ffffff;
+      stroke: #5b738b;
+      stroke-width: 1.5;
+      rx: 6px;
+    }
+
+    .bpmn-step-title {
+      font-size: 12px;
+      font-weight: 600;
+      fill: #222;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+
+    .bpmn-step-sub {
+      font-size: 10px;
+      fill: #666;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+
+    .bpmn-event-circle {
+      fill: #ffffff;
+      stroke: #333333;
+      stroke-width: 2;
+    }
+
+    .bpmn-end-circle {
+      fill: #ffffff;
+      stroke: #333333;
+      stroke-width: 3.5;
+    }
+
+    path.sequenceFlow {
+      stroke: var(--sapSequenceFlow);
+      stroke-width: 2;
+      fill: none;
+      cursor: pointer;
+    }
+
+    path.sequenceFlow:hover {
+      stroke-width: 3;
+    }
+
+    /* Info card */
+    .test-instructions {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      background: #ffffff;
+      padding: 16px 20px;
+      border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.1);
+      border: 1px solid #e0e0e0;
+      max-width: 440px;
+      font-size: 13px;
+      line-height: 1.5;
+      z-index: 50;
+    }
+
+    .test-instructions h4 {
+      margin: 0 0 8px 0;
+      color: #0070f2;
+    }
+
+    .test-instructions ul {
+      margin: 0;
+      padding-left: 20px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Top SAP Shell Tool Header -->
+  <header id="shell--toolHeader">
+    <div class="shell-title">
+      <span>SAP Integration Suite</span>
+      <span class="shell-badge">Design</span>
+    </div>
+  </header>
+
+  <!-- Breadcrumbs & Package Info -->
+  <nav class="cpi-subheader">
+    <a href="#/shell/design">Integrations</a>
+    <span>&gt;</span>
+    <a href="#/shell/design/package/OrderToCash">OrderToCash</a>
+    <span>&gt;</span>
+    <strong>Order_Processing_Flow (DEV)</strong>
+  </nav>
+
+  <!-- Interactive Canvas with BPMN Flow -->
+  <main class="cpi-canvas-container">
+    <svg class="cpi-bpmn-svg" width="1000" height="480">
+      <defs>
+        <!-- Arrowhead Marker -->
+        <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#0070f2"/>
+        </marker>
+      </defs>
+
+      <!-- Start Event (Circle) -->
+      <circle class="bpmn-event-circle" cx="80" cy="160" r="18" />
+      <text x="80" y="195" font-size="11" text-anchor="middle" fill="#555">Start Timer</text>
+
+      <!-- Sequence Flow 1: Start -> Groovy Script (Long straight horizontal segment: 180px) -->
+      <path id="flow_start_to_script" class="sequenceFlow" data-element-id="flow_start_to_script" d="M 98 160 L 280 160" marker-end="url(#arrow)" />
+
+      <!-- Step 1: Groovy Script -->
+      <rect class="bpmn-step-rect" x="280" y="125" width="140" height="70" />
+      <text class="bpmn-step-title" x="350" y="152">Set Headers</text>
+      <text class="bpmn-step-sub" x="350" y="172">Groovy Script</text>
+
+      <!-- Sequence Flow 2: Groovy Script -> Request-Reply (Orthogonal elbow flow with longest segment > 35px) -->
+      <path id="flow_script_to_request" class="sequenceFlow" data-element-id="flow_script_to_request" d="M 420 160 L 500 160 L 500 280 L 580 280" marker-end="url(#arrow)" />
+
+      <!-- Step 2: Request-Reply (HTTP Adapter) -->
+      <rect class="bpmn-step-rect" x="580" y="245" width="140" height="70" />
+      <text class="bpmn-step-title" x="650" y="272">Call S/4HANA</text>
+      <text class="bpmn-step-sub" x="650" y="292">Request-Reply</text>
+
+      <!-- Sequence Flow 3: Request-Reply -> End Message (Straight horizontal segment: 140px) -->
+      <path id="flow_request_to_end" class="sequenceFlow" data-element-id="flow_request_to_end" d="M 720 280 L 860 280" marker-end="url(#arrow)" />
+
+      <!-- End Event (Double Circle) -->
+      <circle class="bpmn-end-circle" cx="880" cy="280" r="18" />
+      <text x="880" y="315" font-size="11" text-anchor="middle" fill="#555">End Message</text>
+    </svg>
+
+    <!-- Test Verification Checklist Instructions -->
+    <div class="test-instructions">
+      <h4>IntegrationHelper Base UI Verification</h4>
+      <ul>
+        <li><strong>Right-Docked Rail:</strong> Fixed 44px dark rail on the right side.</li>
+        <li><strong>Logo / Expand:</strong> Click top rail icon to toggle slide-out drawer (380px).</li>
+        <li><strong>Tabs:</strong> Click Messages (envelope), Trace (bolt), Logs (doc), Info (circle-i), Settings (gear).</li>
+        <li><strong>Keyboard:</strong> Press <code>Esc</code> to smoothly collapse drawer.</li>
+        <li><strong>Pin Button:</strong> Click 📌 in header to keep drawer pinned open.</li>
+        <li><strong>Sequence Flow Trace Badges:</strong> Green envelope badges injected directly on SVG arrow lines. Clicking any badge automatically focuses the drawer to the Trace tab.</li>
+        <li><strong>Environment Safety Stripe:</strong> 3px top accent stripe active.</li>
+      </ul>
+    </div>
+  </main>
+
+  <!-- Load bundled standalone content script -->
+  <script src="../../dist/content/index.js"></script>
+</body>
+</html>
