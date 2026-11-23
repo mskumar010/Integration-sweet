@@ -197,6 +197,116 @@
   100% { transform: scale(0.9); opacity: 0.8; }
 }
 
+/* Pulsing red dot for keystore alert */
+.ih-rail-dot-alert {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ih-error);
+  box-shadow: 0 0 6px rgba(193, 31, 31, 0.8);
+  animation: ih-pulse 2s infinite ease-in-out;
+  pointer-events: none;
+}
+
+/* Rail Environment Status Dot (Visible when drawer is collapsed) */
+.ih-rail-env-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin: 2px auto 6px auto;
+  cursor: default;
+  transition: transform 0.2s ease, background-color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.ih-rail-env-dot:hover {
+  transform: scale(1.3);
+}
+
+.ih-rail-env-dot--DEV {
+  background-color: var(--ih-success);
+  box-shadow: 0 0 6px var(--ih-success);
+}
+
+.ih-rail-env-dot--QA {
+  background-color: var(--ih-warning);
+  box-shadow: 0 0 6px var(--ih-warning);
+}
+
+.ih-rail-env-dot--PRD {
+  background-color: var(--ih-error);
+  box-shadow: 0 0 6px var(--ih-error);
+}
+
+.ih-rail-env-dot--UNKNOWN {
+  background-color: var(--ih-accent);
+  box-shadow: 0 0 6px var(--ih-accent);
+}
+
+/* Environment Traffic Light Badge (Header & Info View) */
+.ih-env-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ih-env-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+  box-shadow: 0 0 5px currentColor;
+  flex-shrink: 0;
+}
+
+.ih-env-badge--DEV {
+  background: rgba(48, 209, 88, 0.15);
+  color: var(--ih-success);
+  border: 1px solid rgba(48, 209, 88, 0.3);
+}
+
+.ih-env-badge--QA {
+  background: rgba(233, 115, 12, 0.15);
+  color: var(--ih-warning);
+  border: 1px solid rgba(233, 115, 12, 0.3);
+}
+
+.ih-env-badge--PRD {
+  background: rgba(193, 31, 31, 0.15);
+  color: var(--ih-error);
+  border: 1px solid rgba(193, 31, 31, 0.3);
+}
+
+.ih-env-badge--UNKNOWN {
+  background: rgba(0, 112, 242, 0.15);
+  color: var(--ih-accent);
+  border: 1px solid rgba(0, 112, 242, 0.3);
+}
+
+.ih-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--ih-bg-hover);
+  color: var(--ih-text-secondary);
+  border: 1px solid var(--ih-border);
+}
+
 .ih-rail-badge {
   position: absolute;
   top: 2px;

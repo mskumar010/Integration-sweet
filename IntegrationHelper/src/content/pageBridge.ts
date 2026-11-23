@@ -7,7 +7,7 @@
 
 import type { BridgeMessage, ThemeInfo } from '../types/messages';
 
-(function initPageBridge(): void {
+export function initPageBridge(): void {
   // Prevent double injection
   if ((window as unknown as { __IH_PAGE_BRIDGE_INITIALIZED__?: boolean }).__IH_PAGE_BRIDGE_INITIALIZED__) {
     return;
@@ -49,18 +49,18 @@ import type { BridgeMessage, ThemeInfo } from '../types/messages';
 
   window.addEventListener('message', (event: MessageEvent<BridgeMessage>) => {
     // Security check: Must originate from this window
-    if (event.source !== window) return;
+    if (event.source !== window && event.source !== event.currentTarget) return;
 
     const msg = event.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.source !== 'integration-helper-content') return;
-    if (!msg.nonce || !msg.action) return;
+    if (!msg.action) return;
 
     switch (msg.action) {
       case 'ping': {
         const response: BridgeMessage = {
           source: 'integration-helper-page',
-          nonce: msg.nonce,
+          nonce: msg.nonce || '',
           action: 'pong',
           payload: { sapAvailable: isSapAvailable() },
         };
@@ -71,15 +71,38 @@ import type { BridgeMessage, ThemeInfo } from '../types/messages';
         const themeInfo = detectTheme();
         const response: BridgeMessage<ThemeInfo> = {
           source: 'integration-helper-page',
-          nonce: msg.nonce,
+          nonce: msg.nonce || '',
           action: 'theme-response',
           payload: themeInfo,
         };
         window.postMessage(response, '*');
         break;
       }
+      case 'apply-changes': {
+        try {
+          const w = window as unknown as {
+            sap?: {
+              ui?: {
+                getCore?: () => {
+                  applyChanges?: () => void;
+                };
+              };
+            };
+          };
+          if (typeof w.sap !== 'undefined' && w.sap.ui && w.sap.ui.getCore) {
+            w.sap.ui.getCore()?.applyChanges?.();
+          }
+        } catch {
+          // Gracefully ignore if UI5 runtime is not initialized
+        }
+        break;
+      }
       default:
         break;
     }
   });
-})();
+}
+
+if (typeof window !== 'undefined') {
+  initPageBridge();
+}

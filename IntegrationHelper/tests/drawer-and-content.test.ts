@@ -1585,4 +1585,156 @@ describe('IntegrationHelper Content & Drawer Subsystem', () => {
       expect(escape('<test>')).toBe('&lt;test&gt;');
     });
   });
+
+  describe('Milestone 1: Flow Navigation Action Buttons & Decoupling', () => {
+    it('open() posts apply-changes to window instead of directly invoking sap global', () => {
+      const postMessageSpy = vi.spyOn(window, 'postMessage');
+      const drawer = new Drawer();
+      drawer.mount();
+
+      drawer.open();
+
+      const applyCall = postMessageSpy.mock.calls.find((call) => {
+        const msg = call[0];
+        return msg && msg.source === 'integration-helper-content' && msg.action === 'apply-changes';
+      });
+
+      expect(applyCall).toBeDefined();
+      expect(applyCall![1]).toBe('*');
+
+      drawer.destroy();
+    });
+
+    it('renders flow action buttons and handles navigation clicks for active flow', () => {
+      const url =
+        'https://my-tenant.integrationsuite.cfapps.eu10.hana.ondemand.com/shell/design/contentpackage/CustomerPkg/integrationflows/BillingFlow';
+      (window as unknown as { location: unknown }).location = new URL(url);
+
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+
+      const drawer = new Drawer();
+      drawer.mount();
+
+      const shadow = drawer.getShadowRoot()!;
+      const flowBar = shadow.getElementById('ih-flow-actions-bar');
+      expect(flowBar).not.toBeNull();
+      expect(flowBar?.classList.contains('ih-hidden')).toBe(false);
+
+      const monitorBtn = shadow.getElementById('ih-btn-nav-monitor-messages') as HTMLButtonElement;
+      const contentBtn = shadow.getElementById('ih-btn-nav-manage-content') as HTMLButtonElement;
+      expect(monitorBtn).not.toBeNull();
+      expect(contentBtn).not.toBeNull();
+      expect(monitorBtn.title).toContain('BillingFlow');
+      expect(contentBtn.title).toContain('BillingFlow');
+
+      // Click Monitor button
+      monitorBtn.click();
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      const call0 = openSpy.mock.calls[0];
+      expect(call0).toBeDefined();
+      const monitorUrl = call0![0] as string;
+      expect(monitorUrl).toContain('/shell/monitoring/Messages/');
+      expect(monitorUrl).toContain(
+        encodeURIComponent(
+          JSON.stringify({
+            status: 'ALL',
+            packageId: 'ALL',
+            artifactIds: ['BillingFlow'],
+            type: 'ALL',
+            time: 'PASTHOUR',
+          })
+        )
+      );
+
+      // Click Manage Content button
+      contentBtn.click();
+      expect(openSpy).toHaveBeenCalledTimes(2);
+      const call1 = openSpy.mock.calls[1];
+      expect(call1).toBeDefined();
+      const contentUrl = call1![0] as string;
+      expect(contentUrl).toContain('/shell/monitoring/Artifacts/');
+      expect(contentUrl).toContain(
+        encodeURIComponent(
+          JSON.stringify({
+            artifact: 'BillingFlow',
+          })
+        )
+      );
+
+      drawer.destroy();
+    });
+
+    it('hides flow action bar when no active artifact is present', () => {
+      const url = 'https://my-tenant.integrationsuite.cfapps.eu10.hana.ondemand.com/shell/monitoring/Messages';
+      (window as unknown as { location: unknown }).location = new URL(url);
+
+      const drawer = new Drawer();
+      drawer.mount();
+
+      const shadow = drawer.getShadowRoot()!;
+      const flowBar = shadow.getElementById('ih-flow-actions-bar');
+      expect(flowBar?.classList.contains('ih-hidden')).toBe(true);
+
+      drawer.destroy();
+    });
+
+    it('populates Jump menu with current flow actions when artifact is active', () => {
+      const url =
+        'https://my-tenant.integrationsuite.cfapps.eu10.hana.ondemand.com/shell/design/contentpackage/CustomerPkg/integrationflows/BillingFlow';
+      (window as unknown as { location: unknown }).location = new URL(url);
+
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+
+      const drawer = new Drawer();
+      drawer.mount();
+
+      const shadow = drawer.getShadowRoot()!;
+      const jumpRailBtn = shadow.getElementById('ih-tab-btn-jump') as HTMLButtonElement;
+      expect(jumpRailBtn).not.toBeNull();
+
+      // Open Jump Menu
+      jumpRailBtn.click();
+
+      const jumpMenu = shadow.getElementById('ih-jump-popover');
+      expect(jumpMenu).not.toBeNull();
+
+      const monitorFlowBtn = shadow.getElementById('ih-jump-monitor-flow') as HTMLButtonElement;
+      const manageFlowBtn = shadow.getElementById('ih-jump-manage-flow') as HTMLButtonElement;
+      const packageFlowBtn = shadow.getElementById('ih-jump-package-flow') as HTMLButtonElement;
+
+      expect(monitorFlowBtn).not.toBeNull();
+      expect(manageFlowBtn).not.toBeNull();
+      expect(packageFlowBtn).not.toBeNull();
+
+      monitorFlowBtn.click();
+      expect(openSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/shell/monitoring/Messages/'),
+        '_blank',
+        'noopener,noreferrer'
+      );
+      expect(shadow.getElementById('ih-jump-popover')).toBeNull(); // Closed after click
+
+      drawer.destroy();
+    });
+
+    it('renders navigation buttons inside Artifact Info panel', () => {
+      const url =
+        'https://my-tenant.integrationsuite.cfapps.eu10.hana.ondemand.com/shell/design/contentpackage/SalesPkg/integrationflows/OrderDispatch';
+      (window as unknown as { location: unknown }).location = new URL(url);
+
+      const drawer = new Drawer();
+      drawer.mount();
+
+      drawer.switchTab('info');
+      const shadow = drawer.getShadowRoot()!;
+      const content = shadow.getElementById('ih-drawer-content')!;
+
+      expect(content.innerHTML).toContain('OrderDispatch');
+      expect(content.innerHTML).toContain('SalesPkg');
+      expect(content.innerHTML).toContain('Monitor Messages');
+      expect(content.innerHTML).toContain('Manage Content');
+
+      drawer.destroy();
+    });
+  });
 });

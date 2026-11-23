@@ -95,6 +95,9 @@ body {
 }
 
 .tier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 10px;
@@ -102,9 +105,30 @@ body {
   text-transform: uppercase;
 }
 
+.tier-pill::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: currentColor;
+  box-shadow: 0 0 4px currentColor;
+  flex-shrink: 0;
+}
+
+.tier-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: currentColor;
+  box-shadow: 0 0 4px currentColor;
+  flex-shrink: 0;
+}
+
 .tier-DEV { background: rgba(48, 209, 88, 0.2); color: var(--success); }
 .tier-QA { background: rgba(255, 214, 10, 0.2); color: var(--warning); }
 .tier-PRD { background: rgba(255, 69, 58, 0.2); color: var(--error); }
+.tier-UNKNOWN { background: rgba(10, 132, 255, 0.2); color: var(--accent); }
 
 .btn-toggle-drawer {
   background-color: var(--accent);

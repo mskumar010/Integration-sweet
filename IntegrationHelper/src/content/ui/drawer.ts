@@ -15,8 +15,11 @@ import { UnlockManager } from '../cpi/unlock';
 import { EnvironmentStripe } from '../cpi/environmentStripe';
 import { TraceModal } from './traceModal';
 import { ICONS, renderSvg } from './icons';
+import { KeystoreView } from './keystoreView';
+import { KeystoreMonitor } from '../cpi/keystoreMonitor';
+import { navigationManager } from '../../common/navigation';
 
-export type DrawerTabId = 'messages' | 'trace' | 'logs' | 'info' | 'runtime' | 'search' | 'recent' | 'settings';
+export type DrawerTabId = 'messages' | 'trace' | 'logs' | 'info' | 'runtime' | 'search' | 'recent' | 'settings' | 'keystore';
 
 export interface SelectedStepInfo {
   sequenceFlowId: string;
@@ -39,6 +42,7 @@ export class Drawer {
   private selectedStepInfo: SelectedStepInfo | null = null;
   private activeInlineTraceGuid: string | null = null;
   private jumpMenuEl: HTMLElement | null = null;
+  private currentKeystoreView: KeystoreView | null = null;
 
   private urlChangeHandler = (): void => {
     this.refreshContext();
@@ -98,7 +102,62 @@ export class Drawer {
 
     // Inject styles
     const style = document.createElement('style');
-    style.textContent = this.cssContent;
+    const flowNavStyles = `
+      .ih-flow-actions-bar {
+        display: flex;
+        gap: 8px;
+        padding: 8px 16px;
+        background: var(--ih-bg-secondary);
+        border-bottom: 1px solid var(--ih-border);
+      }
+      .ih-flow-actions-bar.ih-hidden {
+        display: none !important;
+      }
+      .ih-flow-action-btn {
+        flex: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 10px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--ih-text-primary);
+        background: var(--ih-bg-primary);
+        border: 1px solid var(--ih-border);
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .ih-flow-action-btn:hover {
+        background: var(--ih-bg-hover);
+        border-color: var(--ih-accent);
+        color: var(--ih-accent);
+      }
+      .ih-flow-action-btn svg {
+        flex-shrink: 0;
+      }
+      .ih-jump-header {
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--ih-text-muted);
+        padding: 4px 10px 2px;
+      }
+      .ih-jump-divider {
+        height: 1px;
+        background: var(--ih-border-light);
+        margin: 4px 6px;
+      }
+      .ih-jump-item-flow {
+        font-weight: 500;
+      }
+    `;
+    style.textContent = this.cssContent + '\n' + flowNavStyles;
     shadow.appendChild(style);
 
     // Build Drawer DOM
@@ -153,6 +212,9 @@ export class Drawer {
     // Load initial message data
     this.refreshMessages();
 
+    // Check keystore certificate alerts on rail
+    this.checkKeystoreAlert();
+
     logger.info(`IntegrationHelper Drawer mounted in ShadowRoot (Theme: ${initialTheme}).`);
   }
 
@@ -171,6 +233,13 @@ export class Drawer {
     `;
     logo.addEventListener('click', () => this.toggle());
     rail.appendChild(logo);
+
+    // Rail environment status dot (visible when drawer is collapsed)
+    const railEnvDot = document.createElement('div');
+    railEnvDot.className = `ih-rail-env-dot ih-rail-env-dot--${this.tenantContext.environmentTier}`;
+    railEnvDot.id = 'ih-rail-env-dot';
+    railEnvDot.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+    rail.appendChild(railEnvDot);
 
     const divider1 = document.createElement('div');
     divider1.className = 'ih-rail-divider';
@@ -244,6 +313,18 @@ export class Drawer {
       if (!this.isOpen) this.open();
     });
     rail.appendChild(runtimeBtn);
+
+    // 6. Keystore Button
+    const keystoreBtn = document.createElement('button');
+    keystoreBtn.className = `ih-rail-btn ${this.activeTab === 'keystore' ? 'ih-rail-btn-active' : ''}`;
+    keystoreBtn.id = 'ih-tab-btn-keystore';
+    keystoreBtn.title = 'Keystore: Certificates & Expiration';
+    keystoreBtn.innerHTML = renderSvg(ICONS.key, 16);
+    keystoreBtn.addEventListener('click', () => {
+      this.switchTab('keystore');
+      if (!this.isOpen) this.open();
+    });
+    rail.appendChild(keystoreBtn);
 
     // --- Section: GO TO ---
     const divider2 = document.createElement('div');
@@ -352,8 +433,18 @@ export class Drawer {
     subtitle.id = 'ih-panel-subtitle';
     subtitle.textContent = this.tenantContext.activeArtifactId || this.tenantContext.tenantId;
 
+    const envBadge = document.createElement('div');
+    envBadge.className = `ih-env-badge ih-env-badge--${this.tenantContext.environmentTier}`;
+    envBadge.id = 'ih-env-header-badge';
+    envBadge.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+    envBadge.innerHTML = `
+      <span class="ih-env-dot"></span>
+      <span class="ih-env-text">${this.tenantContext.environmentTier}</span>
+    `;
+
     titleGroup.appendChild(title);
     titleGroup.appendChild(subtitle);
+    titleGroup.appendChild(envBadge);
     header.appendChild(titleGroup);
 
     // Actions
@@ -379,6 +470,56 @@ export class Drawer {
 
     header.appendChild(actions);
     body.appendChild(header);
+
+    // Flow Navigation Actions Bar (prominent action buttons for current flow)
+    const flowBar = document.createElement('div');
+    flowBar.className = 'ih-flow-actions-bar';
+    flowBar.id = 'ih-flow-actions-bar';
+
+    const monitorBtn = document.createElement('button');
+    monitorBtn.className = 'ih-flow-action-btn ih-btn-nav-monitor';
+    monitorBtn.id = 'ih-btn-nav-monitor-messages';
+    monitorBtn.innerHTML = `${renderSvg(ICONS.messages, 13)} <span>Monitor Messages</span>`;
+    monitorBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const artifactId = this.tenantContext.activeArtifactId;
+      if (artifactId) {
+        const url = navigationManager.buildMonitorMessagesUrl({
+          artifactId,
+          urlExtension: this.tenantContext.urlExtension,
+          runtimeLocationId: this.tenantContext.runtimeLocationId,
+        });
+        navigationManager.openInNewTab(url);
+      }
+    });
+
+    const contentBtn = document.createElement('button');
+    contentBtn.className = 'ih-flow-action-btn ih-btn-nav-artifacts';
+    contentBtn.id = 'ih-btn-nav-manage-content';
+    contentBtn.innerHTML = `${renderSvg(ICONS.layers, 13)} <span>Manage Content</span>`;
+    contentBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const artifactId = this.tenantContext.activeArtifactId;
+      if (artifactId) {
+        const url = navigationManager.buildManageContentUrl({
+          artifactId,
+          urlExtension: this.tenantContext.urlExtension,
+        });
+        navigationManager.openInNewTab(url);
+      }
+    });
+
+    flowBar.appendChild(monitorBtn);
+    flowBar.appendChild(contentBtn);
+
+    if (!this.tenantContext.activeArtifactId) {
+      flowBar.classList.add('ih-hidden');
+    } else {
+      monitorBtn.title = `Monitor Message Processing for ${this.tenantContext.activeArtifactId}`;
+      contentBtn.title = `Manage Integration Content for ${this.tenantContext.activeArtifactId}`;
+    }
+
+    body.appendChild(flowBar);
 
     // Content container
     const content = document.createElement('div');
@@ -413,6 +554,7 @@ export class Drawer {
         search: 'Artifact Search',
         recent: 'Recent Artifacts',
         settings: 'Settings & Themes',
+        keystore: 'Keystore & Certificates',
       };
 
       const titleEl = shadow.getElementById('ih-panel-title');
@@ -453,6 +595,14 @@ export class Drawer {
         break;
       case 'settings':
         this.renderSettingsView(container);
+        break;
+      case 'keystore':
+        if (this.currentKeystoreView) {
+          this.currentKeystoreView.destroy();
+          this.currentKeystoreView = null;
+        }
+        this.currentKeystoreView = new KeystoreView();
+        this.currentKeystoreView.mount(container);
         break;
     }
   }
@@ -705,6 +855,64 @@ export class Drawer {
     menu.id = 'ih-jump-popover';
 
     const urlExt = this.tenantContext.urlExtension;
+    const activeArtifact = this.tenantContext.activeArtifactId;
+
+    if (activeArtifact) {
+      const flowHeader = document.createElement('div');
+      flowHeader.className = 'ih-jump-header';
+      flowHeader.textContent = 'Current Flow';
+      menu.appendChild(flowHeader);
+
+      const monitorFlowBtn = document.createElement('button');
+      monitorFlowBtn.className = 'ih-jump-item ih-jump-item-flow';
+      monitorFlowBtn.id = 'ih-jump-monitor-flow';
+      monitorFlowBtn.innerHTML = `${renderSvg(ICONS.messages, 16)} <span>Monitor Messages (${activeArtifact})</span>`;
+      monitorFlowBtn.addEventListener('click', () => {
+        this.closeJumpMenu();
+        const url = navigationManager.buildMonitorMessagesUrl({
+          artifactId: activeArtifact,
+          urlExtension: urlExt,
+          runtimeLocationId: this.tenantContext.runtimeLocationId,
+        });
+        navigationManager.openInNewTab(url);
+      });
+      menu.appendChild(monitorFlowBtn);
+
+      const manageContentBtn = document.createElement('button');
+      manageContentBtn.className = 'ih-jump-item ih-jump-item-flow';
+      manageContentBtn.id = 'ih-jump-manage-flow';
+      manageContentBtn.innerHTML = `${renderSvg(ICONS.layers, 16)} <span>Manage Content (${activeArtifact})</span>`;
+      manageContentBtn.addEventListener('click', () => {
+        this.closeJumpMenu();
+        const url = navigationManager.buildManageContentUrl({
+          artifactId: activeArtifact,
+          urlExtension: urlExt,
+        });
+        navigationManager.openInNewTab(url);
+      });
+      menu.appendChild(manageContentBtn);
+
+      if (this.tenantContext.activePackageId) {
+        const pkgBtn = document.createElement('button');
+        pkgBtn.className = 'ih-jump-item ih-jump-item-flow';
+        pkgBtn.id = 'ih-jump-package-flow';
+        pkgBtn.innerHTML = `${renderSvg(ICONS.layers, 16)} <span>Package (${this.tenantContext.activePackageId})</span>`;
+        pkgBtn.addEventListener('click', () => {
+          this.closeJumpMenu();
+          const url = navigationManager.buildPackageDesignUrl({
+            packageId: this.tenantContext.activePackageId!,
+            urlExtension: urlExt,
+          });
+          navigationManager.openInNewTab(url);
+        });
+        menu.appendChild(pkgBtn);
+      }
+
+      const divider = document.createElement('div');
+      divider.className = 'ih-jump-divider';
+      menu.appendChild(divider);
+    }
+
     const links = [
       { label: 'All Messages', path: `/${urlExt}shell/monitoring/Messages`, icon: ICONS.messages },
       { label: 'Deployed Artifacts', path: `/${urlExt}shell/monitoring/Artifacts`, icon: ICONS.layers },
@@ -870,9 +1078,46 @@ export class Drawer {
         <div class="ih-kv-row"><span class="ih-kv-label">Tenant ID:</span><span class="ih-kv-value">${this.tenantContext.tenantId}</span></div>
         <div class="ih-kv-row"><span class="ih-kv-label">Environment Tier:</span><span class="ih-kv-value">${this.tenantContext.environmentTier}</span></div>
         <div class="ih-kv-row"><span class="ih-kv-label">Flow ID:</span><span class="ih-kv-value">${this.tenantContext.activeArtifactId || 'None'}</span></div>
+        <div class="ih-kv-row"><span class="ih-kv-label">Package ID:</span><span class="ih-kv-value">${this.tenantContext.activePackageId || 'None'}</span></div>
         <div class="ih-kv-row"><span class="ih-kv-label">Artifact Type:</span><span class="ih-kv-value">${this.tenantContext.activeArtifactType}</span></div>
       </div>
     `;
+
+    if (this.tenantContext.activeArtifactId) {
+      const actionsContainer = document.createElement('div');
+      actionsContainer.style.display = 'flex';
+      actionsContainer.style.gap = '6px';
+      actionsContainer.style.marginBottom = '8px';
+
+      const monitorBtn = document.createElement('button');
+      monitorBtn.className = 'ih-btn-secondary';
+      monitorBtn.style.flex = '1';
+      monitorBtn.innerHTML = `${renderSvg(ICONS.messages, 14)} <span>Monitor Messages</span>`;
+      monitorBtn.addEventListener('click', () => {
+        const url = navigationManager.buildMonitorMessagesUrl({
+          artifactId: this.tenantContext.activeArtifactId!,
+          urlExtension: this.tenantContext.urlExtension,
+          runtimeLocationId: this.tenantContext.runtimeLocationId,
+        });
+        navigationManager.openInNewTab(url);
+      });
+
+      const contentBtn = document.createElement('button');
+      contentBtn.className = 'ih-btn-secondary';
+      contentBtn.style.flex = '1';
+      contentBtn.innerHTML = `${renderSvg(ICONS.layers, 14)} <span>Manage Content</span>`;
+      contentBtn.addEventListener('click', () => {
+        const url = navigationManager.buildManageContentUrl({
+          artifactId: this.tenantContext.activeArtifactId!,
+          urlExtension: this.tenantContext.urlExtension,
+        });
+        navigationManager.openInNewTab(url);
+      });
+
+      actionsContainer.appendChild(monitorBtn);
+      actionsContainer.appendChild(contentBtn);
+      card.appendChild(actionsContainer);
+    }
 
     const unlockBtn = document.createElement('button');
     unlockBtn.className = 'ih-btn-secondary';
@@ -1082,6 +1327,67 @@ export class Drawer {
       if (sub) {
         sub.textContent = this.tenantContext.activeArtifactId || this.tenantContext.tenantId;
       }
+      const headerBadge = shadow.getElementById('ih-env-header-badge');
+      if (headerBadge) {
+        headerBadge.className = `ih-env-badge ih-env-badge--${this.tenantContext.environmentTier}`;
+        headerBadge.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+        headerBadge.innerHTML = `
+          <span class="ih-env-dot"></span>
+          <span class="ih-env-text">${this.tenantContext.environmentTier}</span>
+        `;
+      }
+      const railDot = shadow.getElementById('ih-rail-env-dot');
+      if (railDot) {
+        railDot.className = `ih-rail-env-dot ih-rail-env-dot--${this.tenantContext.environmentTier}`;
+        railDot.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+      }
+
+      // Update flow actions bar visibility and button tooltips
+      const flowBar = shadow.getElementById('ih-flow-actions-bar');
+      if (flowBar) {
+        const artifactId = this.tenantContext.activeArtifactId;
+        if (artifactId) {
+          flowBar.classList.remove('ih-hidden');
+          const monitorBtn = shadow.getElementById('ih-btn-nav-monitor-messages');
+          const contentBtn = shadow.getElementById('ih-btn-nav-manage-content');
+          if (monitorBtn) monitorBtn.title = `Monitor Message Processing for ${artifactId}`;
+          if (contentBtn) contentBtn.title = `Manage Integration Content for ${artifactId}`;
+        } else {
+          flowBar.classList.add('ih-hidden');
+        }
+      }
+    }
+    this.checkKeystoreAlert();
+  }
+
+  public async checkKeystoreAlert(): Promise<void> {
+    try {
+      const summary = await KeystoreMonitor.fetchSummary(false);
+      const shadow = this.shadowRoot;
+      if (!shadow) return;
+      const keystoreBtn = shadow.getElementById('ih-tab-btn-keystore');
+      if (!keystoreBtn) return;
+
+      const existingDot = keystoreBtn.querySelector('.ih-rail-dot-alert');
+      const hasCriticalAlert = summary.expiredCount > 0 || summary.criticalCount > 0;
+
+      if (hasCriticalAlert) {
+        const titleText = `Keystore Alert: ${summary.expiredCount} expired, ${summary.criticalCount} expiring soon`;
+        if (!existingDot) {
+          const dot = document.createElement('span');
+          dot.className = 'ih-rail-dot-alert';
+          dot.title = titleText;
+          keystoreBtn.appendChild(dot);
+        } else {
+          existingDot.setAttribute('title', titleText);
+        }
+      } else {
+        if (existingDot) {
+          existingDot.parentNode?.removeChild(existingDot);
+        }
+      }
+    } catch (err) {
+      logger.warn('[Drawer] Failed to check keystore alerts:', err);
     }
   }
 
@@ -1093,9 +1399,7 @@ export class Drawer {
     document.body.classList.add('ih-drawer-open');
     // Notify layout changes
     window.dispatchEvent(new Event('resize'));
-    if (typeof sap !== 'undefined' && sap.ui && sap.ui.getCore) {
-      sap.ui.getCore().applyChanges();
-    }
+    window.postMessage({ source: 'integration-helper-content', action: 'apply-changes' }, '*');
     this.refreshContext();
     if (typeof chrome !== 'undefined' && chrome.storage?.local) {
       chrome.storage.local.set({ drawerOpen: true });
@@ -1150,6 +1454,10 @@ export class Drawer {
   }
 
   public destroy(): void {
+    if (this.currentKeystoreView) {
+      this.currentKeystoreView.destroy();
+      this.currentKeystoreView = null;
+    }
     this.closeJumpMenu();
     window.removeEventListener('hashchange', this.urlChangeHandler);
     window.removeEventListener('popstate', this.urlChangeHandler);

@@ -5,6 +5,8 @@
  * Follows CPI-Helper battle-tested artifact routing patterns.
  */
 
+import { detectCpiArtifact } from '../../common/urlMatcher';
+
 export interface TenantContext {
   host: string;
   tenantId: string;
@@ -14,21 +16,59 @@ export interface TenantContext {
   runtimePathExtension: string;
   activeArtifactId: string | null;
   activeArtifactType: 'IFlow' | 'Package' | 'Other';
+  activePackageId: string | null;
   runtimeLocationId?: string;
 }
 
 export function detectEnvironmentTier(hostname: string): { tier: 'DEV' | 'QA' | 'PRD' | 'UNKNOWN'; color: string } {
   const lower = hostname.toLowerCase();
-  if (lower.includes('dev') || lower.includes('-d.') || lower.includes('sandbox')) {
-    return { tier: 'DEV', color: '#30d158' }; // Green
+
+  // Priority 1: Production (Red) - Safety priority first
+  // Note: 'pre-prod' / 'preprod' is an explicit QA/staging keyword and excluded from PRD
+  if (
+    !lower.includes('pre-prod') &&
+    !lower.includes('preprod') &&
+    (lower.includes('prod') ||
+      lower.includes('prd') ||
+      lower.includes('-p.') ||
+      lower.includes('live') ||
+      lower.includes('production'))
+  ) {
+    return { tier: 'PRD', color: '#ff453a' };
   }
-  if (lower.includes('test') || lower.includes('qa') || lower.includes('-t.') || lower.includes('-q.') || lower.includes('stage')) {
-    return { tier: 'QA', color: '#ffd60a' }; // Yellow
+
+  // Priority 2: Quality Assurance / Testing / Stage (Yellow/Amber)
+  if (
+    lower.includes('test') ||
+    lower.includes('tst') ||
+    lower.includes('qa') ||
+    lower.includes('uat') ||
+    lower.includes('stage') ||
+    lower.includes('staging') ||
+    lower.includes('quality') ||
+    lower.includes('pre-prod') ||
+    lower.includes('preprod') ||
+    lower.includes('-t.') ||
+    lower.includes('-q.')
+  ) {
+    return { tier: 'QA', color: '#ffd60a' };
   }
-  if (lower.includes('prod') || lower.includes('-p.') || lower.includes('live')) {
-    return { tier: 'PRD', color: '#ff453a' }; // Red
+
+  // Priority 3: Development / Sandbox / Trial (Green)
+  if (
+    lower.includes('dev') ||
+    lower.includes('sandbox') ||
+    lower.includes('trial') ||
+    lower.includes('sbx') ||
+    lower.includes('demo') ||
+    lower.includes('poc') ||
+    lower.includes('-d.')
+  ) {
+    return { tier: 'DEV', color: '#30d158' };
   }
-  return { tier: 'UNKNOWN', color: '#0a84ff' }; // Accent Blue
+
+  // Fallback: Unknown (Accent Blue)
+  return { tier: 'UNKNOWN', color: '#0a84ff' };
 }
 
 /**
@@ -100,15 +140,44 @@ export function getTenantContext(): TenantContext {
   const host = typeof window !== 'undefined' ? window.location.host : 'localhost';
   const { tier, color } = detectEnvironmentTier(host);
 
-  // Check both window.location.href and hash
-  let artifact = parseActiveArtifactFromUrl(typeof window !== 'undefined' ? window.location.href : '');
-  if (!artifact.id && typeof window !== 'undefined') {
-    artifact = parseActiveArtifactFromUrl(window.location.hash);
+  const currentHref = typeof window !== 'undefined' ? window.location.href : '';
+  const currentHash = typeof window !== 'undefined' ? window.location.hash : '';
+
+  // 1. Detect artifact and package context using detectCpiArtifact
+  const detected = detectCpiArtifact(currentHref) || detectCpiArtifact(currentHash);
+  let activeArtifactId: string | null = detected?.artifactId ?? null;
+  let activeArtifactType: 'IFlow' | 'Package' | 'Other' = 'Other';
+  if (detected?.artifactType === 'IFlow') {
+    activeArtifactType = 'IFlow';
+  } else if (detected?.artifactType === 'Package') {
+    activeArtifactType = 'Package';
+  } else if (detected) {
+    activeArtifactType = 'Other';
   }
-  if (!artifact.id) {
-    const domId = extractArtifactFromDOM();
-    if (domId) {
-      artifact = { id: domId, type: 'IFlow' };
+
+  let activePackageId: string | null = detected?.packageId ?? null;
+
+  // 2. Fallback to parseActiveArtifactFromUrl if detectCpiArtifact returned null
+  if (!activeArtifactId) {
+    let artifact = parseActiveArtifactFromUrl(currentHref);
+    if (!artifact.id) {
+      artifact = parseActiveArtifactFromUrl(currentHash);
+    }
+    if (!artifact.id) {
+      const domId = extractArtifactFromDOM();
+      if (domId) {
+        artifact = { id: domId, type: 'IFlow' };
+      }
+    }
+    activeArtifactId = artifact.id;
+    activeArtifactType = artifact.type;
+  }
+
+  // 3. Fallback for activePackageId if not already captured
+  if (!activePackageId) {
+    const pkgMatch = (currentHref + ' ' + currentHash).match(/\/contentpackages?\/([0-9a-zA-Z_\-.]+)/i);
+    if (pkgMatch && pkgMatch[1]) {
+      activePackageId = decodeURIComponent(pkgMatch[1]);
     }
   }
 
@@ -126,7 +195,8 @@ export function getTenantContext(): TenantContext {
     environmentColor: color,
     urlExtension,
     runtimePathExtension: '',
-    activeArtifactId: artifact.id,
-    activeArtifactType: artifact.type,
+    activeArtifactId,
+    activeArtifactType,
+    activePackageId,
   };
 }

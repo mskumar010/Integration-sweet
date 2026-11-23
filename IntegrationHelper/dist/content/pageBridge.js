@@ -1,7 +1,7 @@
 "use strict";
 (() => {
   // src/content/pageBridge.ts
-  (function initPageBridge() {
+  function initPageBridge() {
     if (window.__IH_PAGE_BRIDGE_INITIALIZED__) {
       return;
     }
@@ -24,16 +24,16 @@
       return { isDark: hasDarkClass, themeName: "fallback" };
     }
     window.addEventListener("message", (event) => {
-      if (event.source !== window) return;
+      if (event.source !== window && event.source !== event.currentTarget) return;
       const msg = event.data;
       if (!msg || typeof msg !== "object") return;
       if (msg.source !== "integration-helper-content") return;
-      if (!msg.nonce || !msg.action) return;
+      if (!msg.action) return;
       switch (msg.action) {
         case "ping": {
           const response = {
             source: "integration-helper-page",
-            nonce: msg.nonce,
+            nonce: msg.nonce || "",
             action: "pong",
             payload: { sapAvailable: isSapAvailable() }
           };
@@ -44,16 +44,29 @@
           const themeInfo = detectTheme();
           const response = {
             source: "integration-helper-page",
-            nonce: msg.nonce,
+            nonce: msg.nonce || "",
             action: "theme-response",
             payload: themeInfo
           };
           window.postMessage(response, "*");
           break;
         }
+        case "apply-changes": {
+          try {
+            const w = window;
+            if (typeof w.sap !== "undefined" && w.sap.ui && w.sap.ui.getCore) {
+              w.sap.ui.getCore()?.applyChanges?.();
+            }
+          } catch {
+          }
+          break;
+        }
         default:
           break;
       }
     });
-  })();
+  }
+  if (typeof window !== "undefined") {
+    initPageBridge();
+  }
 })();

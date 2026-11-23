@@ -59,17 +59,53 @@
     }
   }
 
+  // src/common/urlMatcher.ts
+  var CPI_COLLECTION_URI_REGEX = /\/contentpackage\/(?<artifactId>[0-9a-zA-Z_\-.]+)/;
+  var CPI_ARTIFACT_URI_REGEX = [
+    [/\/integrationflows\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "IFlow"],
+    [/\/odataservices\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "ODATA_API"],
+    [/\/restapis\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "REST_API"],
+    [/\/soapapis\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "SOAP_API"],
+    [/\/valuemappings\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "Value_Mapping"],
+    [/\/scriptcollections\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "Script_Collection"],
+    [/\/messagemappings\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "Message_Mapping"],
+    [/\/resources\/mapping\/(?<artifactId>[0-9a-zA-Z_\-.]+\.mmap)/, "M_Mapping"],
+    [/\/resources\/mapping\/(?<artifactId>[0-9a-zA-Z_\-.]+\.opmap)/, "Operation_Mapping"],
+    [/\/resources\/script\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, "Script"],
+    [/\/resources\/mapping\/(?<artifactId>[0-9a-zA-Z_\-.]+\.xslt)/, "XSLT"],
+    [/\/contentpackage\/(?<artifactId>[0-9a-zA-Z_\-.]+)\/?(\?.*)?$/, "Package"]
+  ];
+  function detectCpiArtifact(url) {
+    if (!url) return null;
+    for (const [regex, artifactType] of CPI_ARTIFACT_URI_REGEX) {
+      const match = url.match(regex);
+      if (match?.groups?.["artifactId"]) {
+        let packageId;
+        const pkgMatch = url.match(CPI_COLLECTION_URI_REGEX);
+        if (pkgMatch?.groups?.["artifactId"]) {
+          packageId = pkgMatch.groups["artifactId"];
+        }
+        return {
+          artifactType,
+          artifactId: match.groups["artifactId"],
+          ...packageId ? { packageId } : {}
+        };
+      }
+    }
+    return null;
+  }
+
   // src/content/cpi/tenant.ts
   function detectEnvironmentTier(hostname) {
     const lower = hostname.toLowerCase();
-    if (lower.includes("dev") || lower.includes("-d.") || lower.includes("sandbox")) {
-      return { tier: "DEV", color: "#30d158" };
+    if (!lower.includes("pre-prod") && !lower.includes("preprod") && (lower.includes("prod") || lower.includes("prd") || lower.includes("-p.") || lower.includes("live") || lower.includes("production"))) {
+      return { tier: "PRD", color: "#ff453a" };
     }
-    if (lower.includes("test") || lower.includes("qa") || lower.includes("-t.") || lower.includes("-q.") || lower.includes("stage")) {
+    if (lower.includes("test") || lower.includes("tst") || lower.includes("qa") || lower.includes("uat") || lower.includes("stage") || lower.includes("staging") || lower.includes("quality") || lower.includes("pre-prod") || lower.includes("preprod") || lower.includes("-t.") || lower.includes("-q.")) {
       return { tier: "QA", color: "#ffd60a" };
     }
-    if (lower.includes("prod") || lower.includes("-p.") || lower.includes("live")) {
-      return { tier: "PRD", color: "#ff453a" };
+    if (lower.includes("dev") || lower.includes("sandbox") || lower.includes("trial") || lower.includes("sbx") || lower.includes("demo") || lower.includes("poc") || lower.includes("-d.")) {
+      return { tier: "DEV", color: "#30d158" };
     }
     return { tier: "UNKNOWN", color: "#0a84ff" };
   }
@@ -125,14 +161,37 @@
   function getTenantContext() {
     const host = typeof window !== "undefined" ? window.location.host : "localhost";
     const { tier, color } = detectEnvironmentTier(host);
-    let artifact = parseActiveArtifactFromUrl(typeof window !== "undefined" ? window.location.href : "");
-    if (!artifact.id && typeof window !== "undefined") {
-      artifact = parseActiveArtifactFromUrl(window.location.hash);
+    const currentHref = typeof window !== "undefined" ? window.location.href : "";
+    const currentHash = typeof window !== "undefined" ? window.location.hash : "";
+    const detected = detectCpiArtifact(currentHref) || detectCpiArtifact(currentHash);
+    let activeArtifactId = detected?.artifactId ?? null;
+    let activeArtifactType = "Other";
+    if (detected?.artifactType === "IFlow") {
+      activeArtifactType = "IFlow";
+    } else if (detected?.artifactType === "Package") {
+      activeArtifactType = "Package";
+    } else if (detected) {
+      activeArtifactType = "Other";
     }
-    if (!artifact.id) {
-      const domId = extractArtifactFromDOM();
-      if (domId) {
-        artifact = { id: domId, type: "IFlow" };
+    let activePackageId = detected?.packageId ?? null;
+    if (!activeArtifactId) {
+      let artifact = parseActiveArtifactFromUrl(currentHref);
+      if (!artifact.id) {
+        artifact = parseActiveArtifactFromUrl(currentHash);
+      }
+      if (!artifact.id) {
+        const domId = extractArtifactFromDOM();
+        if (domId) {
+          artifact = { id: domId, type: "IFlow" };
+        }
+      }
+      activeArtifactId = artifact.id;
+      activeArtifactType = artifact.type;
+    }
+    if (!activePackageId) {
+      const pkgMatch = (currentHref + " " + currentHash).match(/\/contentpackages?\/([0-9a-zA-Z_\-.]+)/i);
+      if (pkgMatch && pkgMatch[1]) {
+        activePackageId = decodeURIComponent(pkgMatch[1]);
       }
     }
     let urlExtension = "";
@@ -147,8 +206,9 @@
       environmentColor: color,
       urlExtension,
       runtimePathExtension: "",
-      activeArtifactId: artifact.id,
-      activeArtifactType: artifact.type
+      activeArtifactId,
+      activeArtifactType,
+      activePackageId
     };
   }
 
@@ -1107,6 +1167,10 @@
     static activeUrlExtension = "";
     static markedElements = [];
     static isScanning = false;
+    static isStepError(step) {
+      if (!step) return false;
+      return step.Error === true || typeof step.Error === "string" && step.Error.toLowerCase() === "true" || Boolean(step.Error) && step.Error !== "false";
+    }
     static init(onBadgeClick, autoScan = false) {
       this.onBadgeClick = onBadgeClick;
       if (autoScan) {
@@ -1174,8 +1238,8 @@
         el.removeAttribute("data-ih-badge-injected");
       });
       this.markedElements = [];
-      document.querySelectorAll(".ih-trace-badge").forEach((badge) => {
-        badge.parentNode?.removeChild(badge);
+      document.querySelectorAll(".ih-trace-badge, .ih-iteration-scrubber").forEach((el) => {
+        el.parentNode?.removeChild(el);
       });
       document.querySelectorAll("[data-ih-badge-injected]").forEach((edge) => {
         edge.removeAttribute("data-ih-badge-injected");
@@ -1198,11 +1262,24 @@
      * Trace inspection is performed via clickable envelope badges positioned on sequence flow lines.
      */
     static markExecutedSteps(steps, runId) {
+      const stepGroups = /* @__PURE__ */ new Map();
       steps.forEach((step) => {
-        const candidateIds = [step.ModelStepId, step.StepId].filter((id) => Boolean(id));
+        const key = step.ModelStepId || step.StepId;
+        if (!key) return;
+        if (!stepGroups.has(key)) {
+          stepGroups.set(key, []);
+        }
+        stepGroups.get(key).push(step);
+      });
+      stepGroups.forEach((groupSteps, stepKey) => {
+        const firstStep = groupSteps[0];
+        if (!firstStep) return;
+        const candidateIds = [firstStep.ModelStepId, firstStep.StepId, stepKey].filter(
+          (id) => Boolean(id)
+        );
         if (candidateIds.length === 0) return;
-        const durationMs = this.calculateStepDuration(step);
-        const isError = step.Error === true || typeof step.Error === "string" && step.Error.toLowerCase() === "true" || Boolean(step.Error) && step.Error !== "false";
+        const durationMs = this.calculateStepDuration(firstStep);
+        const isError = this.isStepError(firstStep);
         let edgeEl = null;
         let matchedId = "";
         for (const id of candidateIds) {
@@ -1219,9 +1296,10 @@
             this.injectBadgeOnFlow(visualPath, containerGroup, {
               durationMs,
               runId,
-              childCount: step.ChildCount,
+              childCount: firstStep.ChildCount,
               isError,
-              stepId: matchedId
+              stepId: matchedId,
+              iterations: groupSteps
             });
           }
           return;
@@ -1247,9 +1325,10 @@
             this.injectBadgeOnFlow(connectingFlow.path, connectingFlow.container, {
               durationMs,
               runId,
-              childCount: step.ChildCount,
+              childCount: firstStep.ChildCount,
               isError,
-              stepId: matchedId
+              stepId: matchedId,
+              iterations: groupSteps
             });
           }
         }
@@ -1635,7 +1714,20 @@
           return;
         }
       }
-      const isError = Boolean(stepOptions?.isError);
+      let iterations = stepOptions?.iterations;
+      if (!iterations && stepOptions?.childCount === void 0 && (stepOptions?.stepId || cleanId)) {
+        const targetId = stepOptions?.stepId || cleanId;
+        const matched = _TraceBadgeManager.activeSteps.filter(
+          (s) => s.ModelStepId === targetId || s.StepId === targetId
+        );
+        if (matched.length > 1) {
+          iterations = matched;
+        }
+      }
+      const isMultiIteration = Boolean(iterations && iterations.length > 1);
+      const totalIterations = iterations ? iterations.length : 1;
+      let activeIterationIndex = 0;
+      const isError = iterations ? this.isStepError(iterations[0]) : Boolean(stepOptions?.isError);
       const badgeGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
       badgeGroup.id = badgeId;
       badgeGroup.setAttribute("class", `ih-trace-badge ${isError ? "ih-trace-badge-error" : "ih-trace-badge-success"}`);
@@ -1662,11 +1754,132 @@
       icon.setAttribute("stroke-width", "1.2");
       badgeGroup.appendChild(rect);
       badgeGroup.appendChild(icon);
+      if (isMultiIteration && iterations) {
+        const scrubber = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        scrubber.setAttribute("class", "ih-iteration-scrubber");
+        scrubber.setAttribute("transform", "translate(18, -9)");
+        scrubber.setAttribute("style", "cursor: default; pointer-events: auto;");
+        const pillBg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        pillBg.setAttribute("class", "ih-scrubber-pill-bg");
+        pillBg.setAttribute("x", "0");
+        pillBg.setAttribute("y", "0");
+        pillBg.setAttribute("width", "88");
+        pillBg.setAttribute("height", "18");
+        pillBg.setAttribute("rx", "9");
+        pillBg.setAttribute("fill", "#1e293b");
+        pillBg.setAttribute("stroke", "#334155");
+        pillBg.setAttribute("stroke-width", "1");
+        scrubber.appendChild(pillBg);
+        const prevGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        prevGroup.setAttribute("class", "ih-scrubber-prev");
+        prevGroup.setAttribute("role", "button");
+        prevGroup.setAttribute("aria-label", "Previous Iteration");
+        prevGroup.setAttribute("style", "cursor: default; opacity: 0.4;");
+        const prevHit = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        prevHit.setAttribute("x", "0");
+        prevHit.setAttribute("y", "0");
+        prevHit.setAttribute("width", "18");
+        prevHit.setAttribute("height", "18");
+        prevHit.setAttribute("fill", "transparent");
+        const prevPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        prevPath.setAttribute("d", "M 11 5 L 6 9 L 11 13");
+        prevPath.setAttribute("stroke", "#94a3b8");
+        prevPath.setAttribute("stroke-width", "1.5");
+        prevPath.setAttribute("fill", "none");
+        prevPath.setAttribute("stroke-linecap", "round");
+        prevPath.setAttribute("stroke-linejoin", "round");
+        prevGroup.appendChild(prevHit);
+        prevGroup.appendChild(prevPath);
+        scrubber.appendChild(prevGroup);
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("class", "ih-scrubber-text");
+        text.setAttribute("x", "44");
+        text.setAttribute("y", "12.5");
+        text.setAttribute("fill", "#f8fafc");
+        text.setAttribute("font-size", "9");
+        text.setAttribute("font-family", "-apple-system, BlinkMacSystemFont, sans-serif");
+        text.setAttribute("font-weight", "600");
+        text.setAttribute("text-anchor", "middle");
+        text.setAttribute("style", "user-select: none; pointer-events: none;");
+        text.textContent = `Trace 1/${totalIterations}`;
+        scrubber.appendChild(text);
+        const nextGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        nextGroup.setAttribute("class", "ih-scrubber-next");
+        nextGroup.setAttribute("role", "button");
+        nextGroup.setAttribute("aria-label", "Next Iteration");
+        nextGroup.setAttribute(
+          "style",
+          totalIterations > 1 ? "cursor: pointer; opacity: 1;" : "cursor: default; opacity: 0.4;"
+        );
+        const nextHit = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        nextHit.setAttribute("x", "70");
+        nextHit.setAttribute("y", "0");
+        nextHit.setAttribute("width", "18");
+        nextHit.setAttribute("height", "18");
+        nextHit.setAttribute("fill", "transparent");
+        const nextPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        nextPath.setAttribute("d", "M 77 5 L 82 9 L 77 13");
+        nextPath.setAttribute("stroke", "#94a3b8");
+        nextPath.setAttribute("stroke-width", "1.5");
+        nextPath.setAttribute("fill", "none");
+        nextPath.setAttribute("stroke-linecap", "round");
+        nextPath.setAttribute("stroke-linejoin", "round");
+        nextGroup.appendChild(nextHit);
+        nextGroup.appendChild(nextPath);
+        scrubber.appendChild(nextGroup);
+        const updateIteration = (newIndex) => {
+          if (newIndex < 0) newIndex = 0;
+          if (newIndex >= totalIterations) newIndex = totalIterations - 1;
+          activeIterationIndex = newIndex;
+          text.textContent = `Trace ${activeIterationIndex + 1}/${totalIterations}`;
+          if (activeIterationIndex === 0) {
+            prevGroup.setAttribute("style", "cursor: default; opacity: 0.4;");
+          } else {
+            prevGroup.setAttribute("style", "cursor: pointer; opacity: 1;");
+          }
+          if (activeIterationIndex === totalIterations - 1) {
+            nextGroup.setAttribute("style", "cursor: default; opacity: 0.4;");
+          } else {
+            nextGroup.setAttribute("style", "cursor: pointer; opacity: 1;");
+          }
+          const currentStep = iterations[activeIterationIndex];
+          const stepHasError = this.isStepError(currentStep);
+          badgeGroup.setAttribute(
+            "class",
+            `ih-trace-badge ${stepHasError ? "ih-trace-badge-error" : "ih-trace-badge-success"}`
+          );
+          rect.setAttribute(
+            "class",
+            `ih-trace-badge-bg ${stepHasError ? "ih-trace-badge-bg-error" : "ih-trace-badge-bg-success"}`
+          );
+          rect.setAttribute("fill", stepHasError ? "#d32f2f" : "#107e3e");
+          if (stepHasError) {
+            path.classList.add("ih-trace-flow-error");
+          } else {
+            path.classList.remove("ih-trace-flow-error");
+          }
+        };
+        prevGroup.addEventListener("click", (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (activeIterationIndex > 0) {
+            updateIteration(activeIterationIndex - 1);
+          }
+        });
+        nextGroup.addEventListener("click", (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (activeIterationIndex < totalIterations - 1) {
+            updateIteration(activeIterationIndex + 1);
+          }
+        });
+        badgeGroup.appendChild(scrubber);
+      }
       badgeGroup.addEventListener("click", (e) => {
         e.stopPropagation();
         e.preventDefault();
         logger.info(`[TraceBadgeManager] Clicked trace envelope badge [${cleanId}]`);
-        const matchingStep = _TraceBadgeManager.activeSteps.find(
+        const matchingStep = iterations && iterations[activeIterationIndex] || _TraceBadgeManager.activeSteps.find(
           (s) => stepOptions?.childCount !== void 0 ? s.ChildCount === stepOptions.childCount : stepOptions?.stepId && (s.ModelStepId === stepOptions.stepId || s.StepId === stepOptions.stepId) || cleanId && (s.ModelStepId === cleanId || s.StepId === cleanId)
         ) || {
           StepId: stepOptions?.stepId || cleanId,
@@ -1675,10 +1888,11 @@
           RunId: stepOptions?.runId || _TraceBadgeManager.activeRunId,
           Error: isError
         };
+        const currentStepIsError = this.isStepError(matchingStep);
         TraceModal.show({
           step: matchingStep,
           runId: stepOptions?.runId || _TraceBadgeManager.activeRunId,
-          allSteps: _TraceBadgeManager.activeSteps.length > 0 ? _TraceBadgeManager.activeSteps : [matchingStep],
+          allSteps: iterations && iterations.length > 0 ? iterations : _TraceBadgeManager.activeSteps.length > 0 ? _TraceBadgeManager.activeSteps : [matchingStep],
           urlExtension: _TraceBadgeManager.activeUrlExtension
         });
         if (this.onBadgeClick) {
@@ -1686,8 +1900,8 @@
             sequenceFlowId: stepOptions?.stepId || cleanId,
             durationMs: stepOptions?.durationMs ?? 15,
             runId: stepOptions?.runId,
-            childCount: stepOptions?.childCount,
-            isError
+            childCount: matchingStep.ChildCount,
+            isError: currentStepIsError
           });
         }
       });
@@ -1786,6 +2000,636 @@
     }
   };
 
+  // src/content/cpi/keystoreMonitor.ts
+  var KeystoreMonitor = class {
+    static cache = null;
+    static cacheTtlMs = 5 * 60 * 1e3;
+    // 5 minutes TTL
+    static lastFetchTime = 0;
+    /**
+     * Robustly parses SAP OData dates, supporting ISO strings, epoch milliseconds,
+     * and OData v2 "/Date(1764115200000)/" formats.
+     */
+    static parseSapDate(dateVal) {
+      if (dateVal === null || dateVal === void 0 || dateVal === "") {
+        return { iso: "", ms: null };
+      }
+      if (typeof dateVal === "number") {
+        const d = new Date(dateVal);
+        return isNaN(d.getTime()) ? { iso: "", ms: null } : { iso: d.toISOString(), ms: d.getTime() };
+      }
+      const str = String(dateVal).trim();
+      const odataMatch = str.match(/\/Date\((\d+)(?:[+-]\d+)?\)\//);
+      if (odataMatch && odataMatch[1]) {
+        const ms = parseInt(odataMatch[1], 10);
+        const d = new Date(ms);
+        return isNaN(d.getTime()) ? { iso: "", ms: null } : { iso: d.toISOString(), ms };
+      }
+      if (/^\d{4}-\d{2}-\d{2}/.test(str) || /^[A-Za-z]{3}\s+\d{1,2}/.test(str)) {
+        const parsed2 = new Date(str);
+        if (!isNaN(parsed2.getTime())) {
+          return { iso: parsed2.toISOString(), ms: parsed2.getTime() };
+        }
+      }
+      const parsed = new Date(str);
+      if (!isNaN(parsed.getTime()) && parsed.getFullYear() >= 1990 && parsed.getFullYear() <= 2100) {
+        return { iso: parsed.toISOString(), ms: parsed.getTime() };
+      }
+      return { iso: str, ms: null };
+    }
+    /**
+     * Classifies remaining days into status tier:
+     * - < 0: expired
+     * - 0 to 30: critical
+     * - 31 to 90: warning
+     * - > 90: healthy
+     */
+    static classifyExpiry(daysRemaining) {
+      if (daysRemaining === null || isNaN(daysRemaining)) {
+        return "unknown";
+      }
+      if (daysRemaining < 0) {
+        return "expired";
+      }
+      if (daysRemaining <= 30) {
+        return "critical";
+      }
+      if (daysRemaining <= 90) {
+        return "warning";
+      }
+      return "healthy";
+    }
+    /**
+     * Calculates integer days remaining until expiry relative to a reference time.
+     */
+    static calculateDaysRemaining(expiryMs, referenceMs = Date.now()) {
+      if (expiryMs === null || isNaN(expiryMs)) {
+        return NaN;
+      }
+      return Math.floor((expiryMs - referenceMs) / (1e3 * 60 * 60 * 24));
+    }
+    /**
+     * Summarizes and sorts a list of raw keystore items from SAP OData API.
+     */
+    static processEntries(rawItems, referenceTimeMs = Date.now()) {
+      const entries = [];
+      let expiredCount = 0;
+      let criticalCount = 0;
+      let warningCount = 0;
+      let healthyCount = 0;
+      let unknownCount = 0;
+      for (const item of rawItems) {
+        const notAfter = this.parseSapDate(item.ValidNotAfter);
+        const notBefore = this.parseSapDate(item.ValidNotBefore);
+        const days = this.calculateDaysRemaining(notAfter.ms, referenceTimeMs);
+        const status = this.classifyExpiry(isNaN(days) ? null : days);
+        switch (status) {
+          case "expired":
+            expiredCount++;
+            break;
+          case "critical":
+            criticalCount++;
+            break;
+          case "warning":
+            warningCount++;
+            break;
+          case "healthy":
+            healthyCount++;
+            break;
+          default:
+            unknownCount++;
+            break;
+        }
+        entries.push({
+          alias: item.Alias || "(unnamed)",
+          validNotAfter: notAfter.iso,
+          validNotAfterMs: notAfter.ms,
+          validNotBefore: notBefore.iso,
+          validNotBeforeMs: notBefore.ms,
+          keyType: item.KeyType || "Unknown",
+          daysRemaining: isNaN(days) ? -999999 : days,
+          status
+        });
+      }
+      entries.sort((a, b) => {
+        const priority = {
+          expired: 0,
+          critical: 1,
+          warning: 2,
+          unknown: 3,
+          healthy: 4
+        };
+        if (priority[a.status] !== priority[b.status]) {
+          return priority[a.status] - priority[b.status];
+        }
+        return a.daysRemaining - b.daysRemaining;
+      });
+      return {
+        entries,
+        expiredCount,
+        criticalCount,
+        warningCount,
+        healthyCount,
+        unknownCount,
+        hasAlerts: expiredCount > 0 || criticalCount > 0 || warningCount > 0,
+        timestamp: referenceTimeMs
+      };
+    }
+    /**
+     * Fetches keystore entries from SAP CPI OData endpoint with caching and fallback.
+     */
+    static async fetchSummary(forceRefresh = false) {
+      const now = Date.now();
+      if (!forceRefresh && this.cache && now - this.lastFetchTime < this.cacheTtlMs) {
+        return this.cache;
+      }
+      const candidateEndpoints = [
+        "/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType",
+        "/itspaces/odata/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType"
+      ];
+      let rawList = [];
+      let lastError = null;
+      for (const endpoint of candidateEndpoints) {
+        try {
+          const resp = await CpiApiClient.fetch(endpoint);
+          if (resp && typeof resp === "object") {
+            if ("d" in resp && resp.d && Array.isArray(resp.d.results)) {
+              rawList = resp.d.results;
+              break;
+            } else if (Array.isArray(resp)) {
+              rawList = resp;
+              break;
+            }
+          }
+        } catch (err) {
+          lastError = err;
+          logger.debug("[KeystoreMonitor] Endpoint failed:", endpoint, err);
+        }
+      }
+      if (rawList.length === 0 && lastError) {
+        logger.warn("[KeystoreMonitor] Failed to fetch Keystore entries from all candidate endpoints:", lastError);
+      }
+      const summary = this.processEntries(rawList, now);
+      this.cache = summary;
+      this.lastFetchTime = now;
+      return summary;
+    }
+    /**
+     * Clears the in-memory cache.
+     */
+    static clearCache() {
+      this.cache = null;
+      this.lastFetchTime = 0;
+    }
+  };
+
+  // src/content/ui/keystoreView.ts
+  var KeystoreView = class {
+    container = null;
+    currentSummary = null;
+    searchQuery = "";
+    selectedStatusFilter = "all";
+    sortColumn = "daysRemaining";
+    sortAsc = true;
+    /**
+     * Mounts the Keystore view into the provided target element.
+     */
+    async mount(target) {
+      this.container = target;
+      this.renderLoading();
+      try {
+        this.currentSummary = await KeystoreMonitor.fetchSummary();
+        this.render();
+      } catch (err) {
+        logger.error("[KeystoreView] Error loading keystore summary:", err);
+        this.renderError("Failed to load keystore entries from SAP OData API.");
+      }
+    }
+    /**
+     * Renders loading state.
+     */
+    renderLoading() {
+      if (!this.container) return;
+      this.container.innerHTML = `
+      <div class="ih-keystore-loading" role="status" aria-live="polite" style="padding: 24px; text-align: center; color: var(--ih-text-muted, #6b7280);">
+        <span>Loading Keystore entries...</span>
+      </div>
+    `;
+    }
+    /**
+     * Renders error state.
+     */
+    renderError(message) {
+      if (!this.container) return;
+      this.container.innerHTML = `
+      <div class="ih-keystore-error" role="alert" style="padding: 24px; text-align: center; color: #bb0000;">
+        <p>${message}</p>
+        <button class="ih-btn ih-btn-refresh" style="margin-top: 12px; padding: 6px 12px; cursor: pointer;">Retry</button>
+      </div>
+    `;
+      const retryBtn = this.container.querySelector(".ih-btn-refresh");
+      retryBtn?.addEventListener("click", () => this.refresh(true));
+    }
+    /**
+     * Refreshes keystore data from API.
+     */
+    async refresh(force = true) {
+      this.renderLoading();
+      try {
+        this.currentSummary = await KeystoreMonitor.fetchSummary(force);
+        this.render();
+      } catch (err) {
+        this.renderError("Failed to refresh keystore entries.");
+      }
+    }
+    /**
+     * Main render method.
+     */
+    render() {
+      if (!this.container || !this.currentSummary) return;
+      const filtered = this.getFilteredEntries();
+      this.container.innerHTML = "";
+      const root = document.createElement("div");
+      root.className = "ih-keystore-container";
+      root.style.display = "flex";
+      root.style.flexDirection = "column";
+      root.style.height = "100%";
+      root.style.fontSize = "13px";
+      root.style.fontFamily = "var(--ih-font, system-ui, sans-serif)";
+      const toolbar = document.createElement("div");
+      toolbar.className = "ih-keystore-toolbar";
+      toolbar.style.padding = "12px";
+      toolbar.style.borderBottom = "1px solid var(--ih-border, #e5e7eb)";
+      toolbar.style.display = "flex";
+      toolbar.style.flexDirection = "column";
+      toolbar.style.gap = "8px";
+      const searchRow = document.createElement("div");
+      searchRow.style.display = "flex";
+      searchRow.style.gap = "8px";
+      const input = document.createElement("input");
+      input.type = "search";
+      input.placeholder = "Search aliases or types...";
+      input.className = "ih-keystore-search";
+      input.value = this.searchQuery;
+      input.style.flex = "1";
+      input.style.padding = "6px 10px";
+      input.style.borderRadius = "4px";
+      input.style.border = "1px solid var(--ih-border, #ccc)";
+      input.style.background = "var(--ih-bg-input, #fff)";
+      input.style.color = "var(--ih-text, #333)";
+      input.addEventListener("input", (e) => {
+        this.searchQuery = e.target.value;
+        this.renderTableContent();
+      });
+      const refreshBtn = document.createElement("button");
+      refreshBtn.textContent = "\u21BB";
+      refreshBtn.title = "Refresh Keystore";
+      refreshBtn.className = "ih-keystore-refresh-btn";
+      refreshBtn.style.padding = "6px 12px";
+      refreshBtn.style.cursor = "pointer";
+      refreshBtn.addEventListener("click", () => this.refresh(true));
+      searchRow.appendChild(input);
+      searchRow.appendChild(refreshBtn);
+      toolbar.appendChild(searchRow);
+      const chipsRow = document.createElement("div");
+      chipsRow.style.display = "flex";
+      chipsRow.style.gap = "6px";
+      chipsRow.style.flexWrap = "wrap";
+      const chipConfigs = [
+        { label: "All", filter: "all", count: this.currentSummary.entries.length },
+        { label: "Expired", filter: "expired", count: this.currentSummary.expiredCount, color: "#bb0000" },
+        { label: "Critical", filter: "critical", count: this.currentSummary.criticalCount, color: "#e9730c" },
+        { label: "Warning", filter: "warning", count: this.currentSummary.warningCount, color: "#ca8a04" },
+        { label: "Healthy", filter: "healthy", count: this.currentSummary.healthyCount, color: "#107e3e" }
+      ];
+      for (const chip of chipConfigs) {
+        const chipBtn = document.createElement("button");
+        chipBtn.textContent = `${chip.label} (${chip.count})`;
+        chipBtn.className = "ih-chip";
+        chipBtn.style.padding = "3px 8px";
+        chipBtn.style.fontSize = "11px";
+        chipBtn.style.borderRadius = "12px";
+        chipBtn.style.border = "1px solid var(--ih-border, #ddd)";
+        chipBtn.style.cursor = "pointer";
+        chipBtn.style.background = this.selectedStatusFilter === chip.filter ? "var(--ih-primary, #0070f2)" : "transparent";
+        chipBtn.style.color = this.selectedStatusFilter === chip.filter ? "#fff" : chip.color || "inherit";
+        chipBtn.addEventListener("click", () => {
+          this.selectedStatusFilter = chip.filter;
+          this.render();
+        });
+        chipsRow.appendChild(chipBtn);
+      }
+      toolbar.appendChild(chipsRow);
+      root.appendChild(toolbar);
+      const tableWrap = document.createElement("div");
+      tableWrap.className = "ih-keystore-table-wrap";
+      tableWrap.style.flex = "1";
+      tableWrap.style.overflow = "auto";
+      const table = document.createElement("table");
+      table.className = "ih-keystore-table";
+      table.style.width = "100%";
+      table.style.borderCollapse = "collapse";
+      table.style.textAlign = "left";
+      const thead = document.createElement("thead");
+      thead.style.position = "sticky";
+      thead.style.top = "0";
+      thead.style.background = "var(--ih-bg-header, #f9fafb)";
+      thead.style.borderBottom = "1px solid var(--ih-border, #e5e7eb)";
+      const trHead = document.createElement("tr");
+      const cols = [
+        { id: "alias", label: "Alias" },
+        { id: "status", label: "Status" },
+        { id: "daysRemaining", label: "Expiry (Days)" },
+        { id: "keyType", label: "Type" }
+      ];
+      for (const col of cols) {
+        const th = document.createElement("th");
+        th.style.padding = "8px 12px";
+        th.style.cursor = "pointer";
+        th.style.userSelect = "none";
+        th.textContent = col.label + (this.sortColumn === col.id ? this.sortAsc ? " \u2191" : " \u2193" : "");
+        th.addEventListener("click", () => {
+          if (this.sortColumn === col.id) {
+            this.sortAsc = !this.sortAsc;
+          } else {
+            this.sortColumn = col.id;
+            this.sortAsc = true;
+          }
+          this.renderTableContent();
+        });
+        trHead.appendChild(th);
+      }
+      thead.appendChild(trHead);
+      table.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      tbody.className = "ih-keystore-tbody";
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      root.appendChild(tableWrap);
+      this.container.appendChild(root);
+      this.populateRows(tbody, filtered);
+    }
+    /**
+     * Updates table body without redrawing the whole toolbar.
+     */
+    renderTableContent() {
+      if (!this.container) return;
+      const tbody = this.container.querySelector(".ih-keystore-tbody");
+      if (tbody) {
+        const filtered = this.getFilteredEntries();
+        this.populateRows(tbody, filtered);
+      }
+    }
+    /**
+     * Filters and sorts current entries.
+     */
+    getFilteredEntries() {
+      if (!this.currentSummary) return [];
+      let list = this.currentSummary.entries.slice();
+      if (this.selectedStatusFilter !== "all") {
+        list = list.filter((e) => e.status === this.selectedStatusFilter);
+      }
+      if (this.searchQuery.trim()) {
+        const q = this.searchQuery.toLowerCase();
+        list = list.filter((e) => e.alias.toLowerCase().includes(q) || e.keyType.toLowerCase().includes(q));
+      }
+      list.sort((a, b) => {
+        let cmp = 0;
+        if (this.sortColumn === "alias") {
+          cmp = a.alias.localeCompare(b.alias);
+        } else if (this.sortColumn === "keyType") {
+          cmp = a.keyType.localeCompare(b.keyType);
+        } else if (this.sortColumn === "daysRemaining") {
+          cmp = a.daysRemaining - b.daysRemaining;
+        } else if (this.sortColumn === "status") {
+          const p = { expired: 0, critical: 1, warning: 2, unknown: 3, healthy: 4 };
+          cmp = p[a.status] - p[b.status];
+        }
+        return this.sortAsc ? cmp : -cmp;
+      });
+      return list;
+    }
+    /**
+     * Populates tbody rows.
+     */
+    populateRows(tbody, entries) {
+      tbody.innerHTML = "";
+      if (entries.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 4;
+        td.style.padding = "24px";
+        td.style.textAlign = "center";
+        td.style.color = "var(--ih-text-muted, #9ca3af)";
+        td.textContent = "No keystore entries match current filter.";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      for (const entry of entries) {
+        const tr = document.createElement("tr");
+        tr.style.borderBottom = "1px solid var(--ih-border, #f3f4f6)";
+        const tdAlias = document.createElement("td");
+        tdAlias.style.padding = "8px 12px";
+        tdAlias.style.fontWeight = "500";
+        tdAlias.textContent = entry.alias;
+        const tdStatus = document.createElement("td");
+        tdStatus.style.padding = "8px 12px";
+        const pill = document.createElement("span");
+        pill.textContent = entry.status.toUpperCase();
+        pill.style.padding = "2px 8px";
+        pill.style.borderRadius = "10px";
+        pill.style.fontSize = "11px";
+        pill.style.fontWeight = "600";
+        if (entry.status === "expired") {
+          pill.style.background = "#fee2e2";
+          pill.style.color = "#991b1b";
+        } else if (entry.status === "critical") {
+          pill.style.background = "#ffedd5";
+          pill.style.color = "#9a3412";
+        } else if (entry.status === "warning") {
+          pill.style.background = "#fef9c3";
+          pill.style.color = "#854d0e";
+        } else {
+          pill.style.background = "#dcfce7";
+          pill.style.color = "#166534";
+        }
+        tdStatus.appendChild(pill);
+        const tdDays = document.createElement("td");
+        tdDays.style.padding = "8px 12px";
+        tdDays.textContent = entry.daysRemaining < 0 ? `${Math.abs(entry.daysRemaining)} days ago` : `${entry.daysRemaining} days`;
+        const tdType = document.createElement("td");
+        tdType.style.padding = "8px 12px";
+        tdType.textContent = entry.keyType;
+        tr.appendChild(tdAlias);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdDays);
+        tr.appendChild(tdType);
+        tbody.appendChild(tr);
+      }
+    }
+    /**
+     * Destroys view and clears listeners.
+     */
+    destroy() {
+      if (this.container) {
+        this.container.innerHTML = "";
+        this.container = null;
+      }
+    }
+  };
+
+  // src/common/navigation.ts
+  function normalizeUrlExtension(ext) {
+    if (!ext) return "";
+    let cleaned = ext.trim().replace(/^\/+/, "");
+    if (cleaned && !cleaned.endsWith("/")) {
+      cleaned += "/";
+    }
+    return cleaned;
+  }
+  var NavigationManager = class {
+    modalHandler = null;
+    /**
+     * Registers a modal navigation handler for in-modal display.
+     */
+    registerModalHandler(handler) {
+      this.modalHandler = handler;
+    }
+    getModalHandler() {
+      return this.modalHandler;
+    }
+    /**
+     * Opens the target URL in a new browser tab.
+     */
+    openInNewTab(targetUrl) {
+      if (!targetUrl) return null;
+      if (typeof window !== "undefined" && window.open) {
+        return window.open(targetUrl, "_blank", "noopener,noreferrer");
+      }
+      return null;
+    }
+    /**
+     * Opens or triggers modal navigation. If a modal handler is registered,
+     * invokes it. Otherwise dispatches a custom event 'ih-open-modal-navigation'
+     * on the window as a clean decoupling hook for future modal implementations.
+     */
+    openInModal(targetUrl, target) {
+      if (!targetUrl) return;
+      if (this.modalHandler) {
+        this.modalHandler(targetUrl, target);
+        return;
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("ih-open-modal-navigation", {
+            detail: { url: targetUrl, target }
+          })
+        );
+      }
+    }
+    /**
+     * Builds the Monitor Message Processing deep link for the specified artifact.
+     * Pattern: /${urlExtension}shell/monitoring/Messages/${encodeURIComponent(JSON.stringify(filter))}
+     */
+    buildMonitorMessagesUrl(options) {
+      const {
+        artifactId,
+        urlExtension = "",
+        packageId = "ALL",
+        status = "ALL",
+        type = "ALL",
+        time = "PASTHOUR",
+        runtimeLocationId
+      } = options;
+      const ext = normalizeUrlExtension(urlExtension);
+      const filterPayload = {
+        status,
+        packageId,
+        artifactIds: [artifactId],
+        type,
+        time
+      };
+      if (runtimeLocationId) {
+        filterPayload["edge"] = { runtimeLocationId };
+      }
+      const encoded = encodeURIComponent(JSON.stringify(filterPayload));
+      return `/${ext}shell/monitoring/Messages/${encoded}`;
+    }
+    /**
+     * Builds the Manage Integration Content deep link for the specified artifact.
+     * Pattern: /${urlExtension}shell/monitoring/Artifacts/${encodeURIComponent(JSON.stringify({ artifact: artifactId }))}
+     */
+    buildManageContentUrl(options) {
+      const { artifactId, urlExtension = "" } = options;
+      const ext = normalizeUrlExtension(urlExtension);
+      const encoded = encodeURIComponent(JSON.stringify({ artifact: artifactId }));
+      return `/${ext}shell/monitoring/Artifacts/${encoded}`;
+    }
+    /**
+     * Builds the Package Design deep link.
+     * Pattern: /${urlExtension}shell/design/contentpackage/${encodeURIComponent(packageId)}?section=ARTIFACTS
+     */
+    buildPackageDesignUrl(options) {
+      const { packageId, urlExtension = "", section = "ARTIFACTS" } = options;
+      const ext = normalizeUrlExtension(urlExtension);
+      const query = section ? `?section=${encodeURIComponent(section)}` : "";
+      return `/${ext}shell/design/contentpackage/${encodeURIComponent(packageId)}${query}`;
+    }
+    /**
+     * Creates a Monitor Messages NavigationTarget.
+     */
+    createMonitorMessagesTarget(options) {
+      const url = this.buildMonitorMessagesUrl(options);
+      return {
+        type: "MONITOR_MESSAGES",
+        title: `Monitor Message Processing (${options.artifactId})`,
+        url,
+        openInNewTab: (customUrl) => this.openInNewTab(customUrl || url),
+        openInModal: (customUrl) => this.openInModal(customUrl || url, this.createMonitorMessagesTarget(options))
+      };
+    }
+    /**
+     * Creates a Manage Integration Content NavigationTarget.
+     */
+    createManageContentTarget(options) {
+      const url = this.buildManageContentUrl(options);
+      return {
+        type: "MANAGE_CONTENT",
+        title: `Manage Integration Content (${options.artifactId})`,
+        url,
+        openInNewTab: (customUrl) => this.openInNewTab(customUrl || url),
+        openInModal: (customUrl) => this.openInModal(customUrl || url, this.createManageContentTarget(options))
+      };
+    }
+    /**
+     * Creates a Package Design NavigationTarget.
+     */
+    createPackageDesignTarget(options) {
+      const url = this.buildPackageDesignUrl(options);
+      return {
+        type: "PACKAGE_DESIGN",
+        title: `Package Design (${options.packageId})`,
+        url,
+        openInNewTab: (customUrl) => this.openInNewTab(customUrl || url),
+        openInModal: (customUrl) => this.openInModal(customUrl || url, this.createPackageDesignTarget(options))
+      };
+    }
+    /**
+     * Creates a generic NavigationTarget.
+     */
+    createGenericTarget(title, url) {
+      return {
+        type: "GENERIC",
+        title,
+        url,
+        openInNewTab: (customUrl) => this.openInNewTab(customUrl || url),
+        openInModal: (customUrl) => this.openInModal(customUrl || url)
+      };
+    }
+  };
+  var navigationManager = new NavigationManager();
+
   // src/content/ui/drawer.ts
   var Drawer = class _Drawer {
     constructor(cssContent = "") {
@@ -1804,6 +2648,7 @@
     selectedStepInfo = null;
     activeInlineTraceGuid = null;
     jumpMenuEl = null;
+    currentKeystoreView = null;
     urlChangeHandler = () => {
       this.refreshContext();
     };
@@ -1843,7 +2688,62 @@
       this.hostEl = host;
       this.shadowRoot = shadow;
       const style = document.createElement("style");
-      style.textContent = this.cssContent;
+      const flowNavStyles = `
+      .ih-flow-actions-bar {
+        display: flex;
+        gap: 8px;
+        padding: 8px 16px;
+        background: var(--ih-bg-secondary);
+        border-bottom: 1px solid var(--ih-border);
+      }
+      .ih-flow-actions-bar.ih-hidden {
+        display: none !important;
+      }
+      .ih-flow-action-btn {
+        flex: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 10px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--ih-text-primary);
+        background: var(--ih-bg-primary);
+        border: 1px solid var(--ih-border);
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .ih-flow-action-btn:hover {
+        background: var(--ih-bg-hover);
+        border-color: var(--ih-accent);
+        color: var(--ih-accent);
+      }
+      .ih-flow-action-btn svg {
+        flex-shrink: 0;
+      }
+      .ih-jump-header {
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--ih-text-muted);
+        padding: 4px 10px 2px;
+      }
+      .ih-jump-divider {
+        height: 1px;
+        background: var(--ih-border-light);
+        margin: 4px 6px;
+      }
+      .ih-jump-item-flow {
+        font-weight: 500;
+      }
+    `;
+      style.textContent = this.cssContent + "\n" + flowNavStyles;
       shadow.appendChild(style);
       const drawerRoot = document.createElement("div");
       drawerRoot.className = "ih-drawer-root ih-drawer-collapsed";
@@ -1880,6 +2780,7 @@
       };
       window.addEventListener("keydown", this.keydownHandler, true);
       this.refreshMessages();
+      this.checkKeystoreAlert();
       logger.info(`IntegrationHelper Drawer mounted in ShadowRoot (Theme: ${initialTheme}).`);
     }
     buildRail() {
@@ -1895,6 +2796,11 @@
     `;
       logo.addEventListener("click", () => this.toggle());
       rail.appendChild(logo);
+      const railEnvDot = document.createElement("div");
+      railEnvDot.className = `ih-rail-env-dot ih-rail-env-dot--${this.tenantContext.environmentTier}`;
+      railEnvDot.id = "ih-rail-env-dot";
+      railEnvDot.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+      rail.appendChild(railEnvDot);
       const divider1 = document.createElement("div");
       divider1.className = "ih-rail-divider";
       rail.appendChild(divider1);
@@ -1957,6 +2863,16 @@
         if (!this.isOpen) this.open();
       });
       rail.appendChild(runtimeBtn);
+      const keystoreBtn = document.createElement("button");
+      keystoreBtn.className = `ih-rail-btn ${this.activeTab === "keystore" ? "ih-rail-btn-active" : ""}`;
+      keystoreBtn.id = "ih-tab-btn-keystore";
+      keystoreBtn.title = "Keystore: Certificates & Expiration";
+      keystoreBtn.innerHTML = renderSvg(ICONS.key, 16);
+      keystoreBtn.addEventListener("click", () => {
+        this.switchTab("keystore");
+        if (!this.isOpen) this.open();
+      });
+      rail.appendChild(keystoreBtn);
       const divider2 = document.createElement("div");
       divider2.className = "ih-rail-divider";
       rail.appendChild(divider2);
@@ -2040,8 +2956,17 @@
       subtitle.className = "ih-drawer-subtitle";
       subtitle.id = "ih-panel-subtitle";
       subtitle.textContent = this.tenantContext.activeArtifactId || this.tenantContext.tenantId;
+      const envBadge = document.createElement("div");
+      envBadge.className = `ih-env-badge ih-env-badge--${this.tenantContext.environmentTier}`;
+      envBadge.id = "ih-env-header-badge";
+      envBadge.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+      envBadge.innerHTML = `
+      <span class="ih-env-dot"></span>
+      <span class="ih-env-text">${this.tenantContext.environmentTier}</span>
+    `;
       titleGroup.appendChild(title);
       titleGroup.appendChild(subtitle);
+      titleGroup.appendChild(envBadge);
       header.appendChild(titleGroup);
       const actions = document.createElement("div");
       actions.className = "ih-drawer-actions";
@@ -2060,6 +2985,49 @@
       actions.appendChild(closeBtn);
       header.appendChild(actions);
       body.appendChild(header);
+      const flowBar = document.createElement("div");
+      flowBar.className = "ih-flow-actions-bar";
+      flowBar.id = "ih-flow-actions-bar";
+      const monitorBtn = document.createElement("button");
+      monitorBtn.className = "ih-flow-action-btn ih-btn-nav-monitor";
+      monitorBtn.id = "ih-btn-nav-monitor-messages";
+      monitorBtn.innerHTML = `${renderSvg(ICONS.messages, 13)} <span>Monitor Messages</span>`;
+      monitorBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const artifactId = this.tenantContext.activeArtifactId;
+        if (artifactId) {
+          const url = navigationManager.buildMonitorMessagesUrl({
+            artifactId,
+            urlExtension: this.tenantContext.urlExtension,
+            runtimeLocationId: this.tenantContext.runtimeLocationId
+          });
+          navigationManager.openInNewTab(url);
+        }
+      });
+      const contentBtn = document.createElement("button");
+      contentBtn.className = "ih-flow-action-btn ih-btn-nav-artifacts";
+      contentBtn.id = "ih-btn-nav-manage-content";
+      contentBtn.innerHTML = `${renderSvg(ICONS.layers, 13)} <span>Manage Content</span>`;
+      contentBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const artifactId = this.tenantContext.activeArtifactId;
+        if (artifactId) {
+          const url = navigationManager.buildManageContentUrl({
+            artifactId,
+            urlExtension: this.tenantContext.urlExtension
+          });
+          navigationManager.openInNewTab(url);
+        }
+      });
+      flowBar.appendChild(monitorBtn);
+      flowBar.appendChild(contentBtn);
+      if (!this.tenantContext.activeArtifactId) {
+        flowBar.classList.add("ih-hidden");
+      } else {
+        monitorBtn.title = `Monitor Message Processing for ${this.tenantContext.activeArtifactId}`;
+        contentBtn.title = `Manage Integration Content for ${this.tenantContext.activeArtifactId}`;
+      }
+      body.appendChild(flowBar);
       const content = document.createElement("div");
       content.className = "ih-drawer-content";
       content.id = "ih-drawer-content";
@@ -2085,7 +3053,8 @@
           runtime: "Runtime Locations",
           search: "Artifact Search",
           recent: "Recent Artifacts",
-          settings: "Settings & Themes"
+          settings: "Settings & Themes",
+          keystore: "Keystore & Certificates"
         };
         const titleEl = shadow.getElementById("ih-panel-title");
         if (titleEl) titleEl.textContent = titleMap[tabId];
@@ -2122,6 +3091,14 @@
           break;
         case "settings":
           this.renderSettingsView(container);
+          break;
+        case "keystore":
+          if (this.currentKeystoreView) {
+            this.currentKeystoreView.destroy();
+            this.currentKeystoreView = null;
+          }
+          this.currentKeystoreView = new KeystoreView();
+          this.currentKeystoreView.mount(container);
           break;
       }
     }
@@ -2327,6 +3304,58 @@
       menu.className = "ih-jump-menu";
       menu.id = "ih-jump-popover";
       const urlExt = this.tenantContext.urlExtension;
+      const activeArtifact = this.tenantContext.activeArtifactId;
+      if (activeArtifact) {
+        const flowHeader = document.createElement("div");
+        flowHeader.className = "ih-jump-header";
+        flowHeader.textContent = "Current Flow";
+        menu.appendChild(flowHeader);
+        const monitorFlowBtn = document.createElement("button");
+        monitorFlowBtn.className = "ih-jump-item ih-jump-item-flow";
+        monitorFlowBtn.id = "ih-jump-monitor-flow";
+        monitorFlowBtn.innerHTML = `${renderSvg(ICONS.messages, 16)} <span>Monitor Messages (${activeArtifact})</span>`;
+        monitorFlowBtn.addEventListener("click", () => {
+          this.closeJumpMenu();
+          const url = navigationManager.buildMonitorMessagesUrl({
+            artifactId: activeArtifact,
+            urlExtension: urlExt,
+            runtimeLocationId: this.tenantContext.runtimeLocationId
+          });
+          navigationManager.openInNewTab(url);
+        });
+        menu.appendChild(monitorFlowBtn);
+        const manageContentBtn = document.createElement("button");
+        manageContentBtn.className = "ih-jump-item ih-jump-item-flow";
+        manageContentBtn.id = "ih-jump-manage-flow";
+        manageContentBtn.innerHTML = `${renderSvg(ICONS.layers, 16)} <span>Manage Content (${activeArtifact})</span>`;
+        manageContentBtn.addEventListener("click", () => {
+          this.closeJumpMenu();
+          const url = navigationManager.buildManageContentUrl({
+            artifactId: activeArtifact,
+            urlExtension: urlExt
+          });
+          navigationManager.openInNewTab(url);
+        });
+        menu.appendChild(manageContentBtn);
+        if (this.tenantContext.activePackageId) {
+          const pkgBtn = document.createElement("button");
+          pkgBtn.className = "ih-jump-item ih-jump-item-flow";
+          pkgBtn.id = "ih-jump-package-flow";
+          pkgBtn.innerHTML = `${renderSvg(ICONS.layers, 16)} <span>Package (${this.tenantContext.activePackageId})</span>`;
+          pkgBtn.addEventListener("click", () => {
+            this.closeJumpMenu();
+            const url = navigationManager.buildPackageDesignUrl({
+              packageId: this.tenantContext.activePackageId,
+              urlExtension: urlExt
+            });
+            navigationManager.openInNewTab(url);
+          });
+          menu.appendChild(pkgBtn);
+        }
+        const divider = document.createElement("div");
+        divider.className = "ih-jump-divider";
+        menu.appendChild(divider);
+      }
       const links = [
         { label: "All Messages", path: `/${urlExt}shell/monitoring/Messages`, icon: ICONS.messages },
         { label: "Deployed Artifacts", path: `/${urlExt}shell/monitoring/Artifacts`, icon: ICONS.layers },
@@ -2480,9 +3509,42 @@
         <div class="ih-kv-row"><span class="ih-kv-label">Tenant ID:</span><span class="ih-kv-value">${this.tenantContext.tenantId}</span></div>
         <div class="ih-kv-row"><span class="ih-kv-label">Environment Tier:</span><span class="ih-kv-value">${this.tenantContext.environmentTier}</span></div>
         <div class="ih-kv-row"><span class="ih-kv-label">Flow ID:</span><span class="ih-kv-value">${this.tenantContext.activeArtifactId || "None"}</span></div>
+        <div class="ih-kv-row"><span class="ih-kv-label">Package ID:</span><span class="ih-kv-value">${this.tenantContext.activePackageId || "None"}</span></div>
         <div class="ih-kv-row"><span class="ih-kv-label">Artifact Type:</span><span class="ih-kv-value">${this.tenantContext.activeArtifactType}</span></div>
       </div>
     `;
+      if (this.tenantContext.activeArtifactId) {
+        const actionsContainer = document.createElement("div");
+        actionsContainer.style.display = "flex";
+        actionsContainer.style.gap = "6px";
+        actionsContainer.style.marginBottom = "8px";
+        const monitorBtn = document.createElement("button");
+        monitorBtn.className = "ih-btn-secondary";
+        monitorBtn.style.flex = "1";
+        monitorBtn.innerHTML = `${renderSvg(ICONS.messages, 14)} <span>Monitor Messages</span>`;
+        monitorBtn.addEventListener("click", () => {
+          const url = navigationManager.buildMonitorMessagesUrl({
+            artifactId: this.tenantContext.activeArtifactId,
+            urlExtension: this.tenantContext.urlExtension,
+            runtimeLocationId: this.tenantContext.runtimeLocationId
+          });
+          navigationManager.openInNewTab(url);
+        });
+        const contentBtn = document.createElement("button");
+        contentBtn.className = "ih-btn-secondary";
+        contentBtn.style.flex = "1";
+        contentBtn.innerHTML = `${renderSvg(ICONS.layers, 14)} <span>Manage Content</span>`;
+        contentBtn.addEventListener("click", () => {
+          const url = navigationManager.buildManageContentUrl({
+            artifactId: this.tenantContext.activeArtifactId,
+            urlExtension: this.tenantContext.urlExtension
+          });
+          navigationManager.openInNewTab(url);
+        });
+        actionsContainer.appendChild(monitorBtn);
+        actionsContainer.appendChild(contentBtn);
+        card.appendChild(actionsContainer);
+      }
       const unlockBtn = document.createElement("button");
       unlockBtn.className = "ih-btn-secondary";
       unlockBtn.style.width = "100%";
@@ -2672,6 +3734,62 @@
         if (sub) {
           sub.textContent = this.tenantContext.activeArtifactId || this.tenantContext.tenantId;
         }
+        const headerBadge = shadow.getElementById("ih-env-header-badge");
+        if (headerBadge) {
+          headerBadge.className = `ih-env-badge ih-env-badge--${this.tenantContext.environmentTier}`;
+          headerBadge.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+          headerBadge.innerHTML = `
+          <span class="ih-env-dot"></span>
+          <span class="ih-env-text">${this.tenantContext.environmentTier}</span>
+        `;
+        }
+        const railDot = shadow.getElementById("ih-rail-env-dot");
+        if (railDot) {
+          railDot.className = `ih-rail-env-dot ih-rail-env-dot--${this.tenantContext.environmentTier}`;
+          railDot.title = `Environment: ${this.tenantContext.environmentTier} (${this.tenantContext.host})`;
+        }
+        const flowBar = shadow.getElementById("ih-flow-actions-bar");
+        if (flowBar) {
+          const artifactId = this.tenantContext.activeArtifactId;
+          if (artifactId) {
+            flowBar.classList.remove("ih-hidden");
+            const monitorBtn = shadow.getElementById("ih-btn-nav-monitor-messages");
+            const contentBtn = shadow.getElementById("ih-btn-nav-manage-content");
+            if (monitorBtn) monitorBtn.title = `Monitor Message Processing for ${artifactId}`;
+            if (contentBtn) contentBtn.title = `Manage Integration Content for ${artifactId}`;
+          } else {
+            flowBar.classList.add("ih-hidden");
+          }
+        }
+      }
+      this.checkKeystoreAlert();
+    }
+    async checkKeystoreAlert() {
+      try {
+        const summary = await KeystoreMonitor.fetchSummary(false);
+        const shadow = this.shadowRoot;
+        if (!shadow) return;
+        const keystoreBtn = shadow.getElementById("ih-tab-btn-keystore");
+        if (!keystoreBtn) return;
+        const existingDot = keystoreBtn.querySelector(".ih-rail-dot-alert");
+        const hasCriticalAlert = summary.expiredCount > 0 || summary.criticalCount > 0;
+        if (hasCriticalAlert) {
+          const titleText = `Keystore Alert: ${summary.expiredCount} expired, ${summary.criticalCount} expiring soon`;
+          if (!existingDot) {
+            const dot = document.createElement("span");
+            dot.className = "ih-rail-dot-alert";
+            dot.title = titleText;
+            keystoreBtn.appendChild(dot);
+          } else {
+            existingDot.setAttribute("title", titleText);
+          }
+        } else {
+          if (existingDot) {
+            existingDot.parentNode?.removeChild(existingDot);
+          }
+        }
+      } catch (err) {
+        logger.warn("[Drawer] Failed to check keystore alerts:", err);
       }
     }
     open() {
@@ -2681,9 +3799,7 @@
       document.body.classList.remove("ih-drawer-collapsed");
       document.body.classList.add("ih-drawer-open");
       window.dispatchEvent(new Event("resize"));
-      if (typeof sap !== "undefined" && sap.ui && sap.ui.getCore) {
-        sap.ui.getCore().applyChanges();
-      }
+      window.postMessage({ source: "integration-helper-content", action: "apply-changes" }, "*");
       this.refreshContext();
       if (typeof chrome !== "undefined" && chrome.storage?.local) {
         chrome.storage.local.set({ drawerOpen: true });
@@ -2729,6 +3845,10 @@
       return this.shadowRoot;
     }
     destroy() {
+      if (this.currentKeystoreView) {
+        this.currentKeystoreView.destroy();
+        this.currentKeystoreView = null;
+      }
       this.closeJumpMenu();
       window.removeEventListener("hashchange", this.urlChangeHandler);
       window.removeEventListener("popstate", this.urlChangeHandler);
@@ -2749,7 +3869,7 @@
   };
 
   // src/content/ui/drawer.css
-  var drawer_default = '/**\n * IntegrationHelper Drawer Stylesheet.\n * Encapsulated inside Shadow DOM.\n * Immune to SAP UI5 CSS leakage.\n * Default Theme: Clean Light / White matching SAP Horizon.\n * Dark Theme: Activated when browser or SAP Integration Suite is in dark mode.\n */\n\n:host {\n  /* Default: Clean White / Light Theme */\n  --ih-bg-primary: #ffffff;\n  --ih-bg-secondary: #f7f8fa;\n  --ih-bg-hover: #ebeef2;\n  --ih-bg-active: #e1e5ea;\n  --ih-text-primary: #1d2d3e;\n  --ih-text-secondary: #556b82;\n  --ih-text-muted: #798d9f;\n  --ih-accent: #0070f2;\n  --ih-accent-hover: #0056b3;\n  --ih-border: #d5d9e0;\n  --ih-border-light: #e5e8ed;\n  --ih-success: #107e3e;\n  --ih-error: #c11f1f;\n  --ih-warning: #e9730c;\n  --ih-shadow: none;\n  --ih-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;\n  --ih-drawer-width: 380px;\n  --ih-rail-width: 44px;\n  --ih-z-drawer: 9000;\n\n  all: initial;\n  font-family: var(--ih-font);\n  font-size: 13px;\n  line-height: 1.4;\n  color: var(--ih-text-primary);\n  box-sizing: border-box;\n}\n\n:host([data-theme="dark"]) {\n  --ih-bg-primary: #1e1e24;\n  --ih-bg-secondary: #282830;\n  --ih-bg-hover: #32323c;\n  --ih-bg-active: #3a3a46;\n  --ih-text-primary: #f0f0f4;\n  --ih-text-secondary: #a0a0b0;\n  --ih-text-muted: #707080;\n  --ih-accent: #0a84ff;\n  --ih-accent-hover: #0070e0;\n  --ih-border: #3c3c48;\n  --ih-border-light: #484856;\n  --ih-success: #30d158;\n  --ih-error: #ff453a;\n  --ih-warning: #ffd60a;\n  --ih-shadow: none;\n}\n\n*, *::before, *::after {\n  box-sizing: inherit;\n}\n\n/* Slide-Out Drawer Root - Zero left shadow to prevent canvas shadow blur */\n.ih-drawer-root {\n  position: fixed;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  height: 100vh;\n  width: var(--ih-drawer-width);\n  background: var(--ih-bg-primary);\n  border-left: 1px solid var(--ih-border);\n  box-shadow: none !important;\n  display: flex;\n  flex-direction: row;\n  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);\n  will-change: transform;\n  z-index: var(--ih-z-drawer);\n}\n\n.ih-drawer-collapsed {\n  transform: translateX(calc(var(--ih-drawer-width) - var(--ih-rail-width)));\n}\n\n/* 44px Utility Rail */\n.ih-drawer-rail {\n  width: var(--ih-rail-width);\n  height: 100vh;\n  position: absolute;\n  left: 0;\n  top: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  padding: 8px 0;\n  background: var(--ih-bg-secondary);\n  border-right: 1px solid var(--ih-border);\n  user-select: none;\n  z-index: 2;\n  overflow-y: auto;\n  overflow-x: hidden;\n}\n\n.ih-drawer-rail::-webkit-scrollbar {\n  display: none;\n}\n\n.ih-rail-logo {\n  width: 32px;\n  height: 32px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  border-radius: 8px;\n  margin-bottom: 6px;\n  transition: background 0.15s ease;\n}\n\n.ih-rail-logo:hover {\n  background: var(--ih-bg-hover);\n}\n\n.ih-rail-logo svg {\n  width: 22px;\n  height: 22px;\n  fill: var(--ih-accent);\n}\n\n.ih-rail-section-label {\n  font-size: 8px;\n  font-weight: 800;\n  text-transform: uppercase;\n  color: var(--ih-text-muted);\n  letter-spacing: 0.5px;\n  margin: 6px 0 2px 0;\n  text-align: center;\n}\n\n.ih-rail-divider {\n  width: 24px;\n  height: 1px;\n  background: var(--ih-border);\n  margin: 5px 0;\n  flex-shrink: 0;\n}\n\n.ih-rail-btn {\n  width: 36px;\n  height: 36px;\n  background: transparent;\n  border: none;\n  color: var(--ih-text-secondary);\n  cursor: pointer;\n  border-radius: 8px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  margin-bottom: 3px;\n  position: relative;\n  transition: all 0.15s ease;\n  flex-shrink: 0;\n}\n\n.ih-rail-btn:hover {\n  color: var(--ih-text-primary);\n  background: var(--ih-bg-hover);\n}\n\n.ih-rail-btn-active {\n  color: var(--ih-accent) !important;\n  background: var(--ih-bg-active) !important;\n  box-shadow: inset 3px 0 0 var(--ih-accent);\n}\n\n.ih-rail-btn svg {\n  width: 18px;\n  height: 18px;\n  fill: currentColor;\n}\n\n/* Pulsing red dot for active trace */\n.ih-rail-dot-active {\n  position: absolute;\n  top: 4px;\n  right: 4px;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #ff3b30;\n  box-shadow: 0 0 6px rgba(255, 59, 48, 0.8);\n  animation: ih-pulse 2s infinite ease-in-out;\n}\n\n@keyframes ih-pulse {\n  0% { transform: scale(0.9); opacity: 0.8; }\n  50% { transform: scale(1.25); opacity: 1; }\n  100% { transform: scale(0.9); opacity: 0.8; }\n}\n\n.ih-rail-badge {\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  min-width: 14px;\n  height: 14px;\n  padding: 0 3px;\n  border-radius: 7px;\n  background: var(--ih-accent);\n  color: #fff;\n  font-size: 9px;\n  font-weight: 700;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  line-height: 1;\n}\n\n.ih-rail-footer {\n  margin-top: auto;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  width: 100%;\n  padding-top: 6px;\n}\n\n/* 336px Drawer Body */\n.ih-drawer-body {\n  margin-left: var(--ih-rail-width);\n  flex: 1;\n  height: 100vh;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  background: var(--ih-bg-primary);\n}\n\n/* Drawer Header */\n.ih-drawer-header {\n  height: 48px;\n  padding: 0 14px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  border-bottom: 1px solid var(--ih-border);\n  background: var(--ih-bg-secondary);\n  flex-shrink: 0;\n}\n\n.ih-drawer-title-group {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.ih-drawer-title {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ih-text-primary);\n  white-space: nowrap;\n}\n\n.ih-drawer-subtitle {\n  font-size: 11px;\n  color: var(--ih-text-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.ih-drawer-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.ih-icon-btn {\n  width: 28px;\n  height: 28px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  background: transparent;\n  border: none;\n  color: var(--ih-text-secondary);\n  cursor: pointer;\n  border-radius: 6px;\n  transition: all 0.15s ease;\n}\n\n.ih-icon-btn:hover {\n  background: var(--ih-bg-hover);\n  color: var(--ih-text-primary);\n}\n\n.ih-icon-btn-active {\n  background: var(--ih-bg-active);\n  color: var(--ih-accent);\n}\n\n.ih-icon-btn svg {\n  width: 16px;\n  height: 16px;\n  fill: currentColor;\n}\n\n/* Drawer Content Container */\n.ih-drawer-content {\n  flex: 1;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 0;\n}\n\n/* Messages Header Bar (matching Image 1) */\n.ih-messages-header {\n  padding: 10px 14px;\n  background: var(--ih-bg-secondary);\n  border-bottom: 1px solid var(--ih-border);\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ih-messages-meta {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 11px;\n  color: var(--ih-text-secondary);\n}\n\n.ih-messages-status-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n}\n\n.ih-status-badge-started {\n  font-weight: 700;\n  color: var(--ih-success);\n  font-size: 12px;\n}\n\n/* Trace Action Bar */\n.ih-trace-bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 12px;\n  background: var(--ih-bg-secondary);\n  border-bottom: 1px solid var(--ih-border);\n}\n\n.ih-trace-toggle-btn {\n  background: var(--ih-accent);\n  color: #fff;\n  border: none;\n  padding: 5px 12px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background 0.15s ease;\n}\n\n.ih-trace-toggle-btn:hover {\n  background: var(--ih-accent-hover);\n}\n\n.ih-trace-toggle-btn.ih-active {\n  background: var(--ih-error);\n}\n\n/* Date Group Header */\n.ih-date-separator {\n  padding: 6px 12px;\n  font-size: 11px;\n  font-weight: 700;\n  color: var(--ih-text-muted);\n  background: var(--ih-bg-secondary);\n  border-bottom: 1px solid var(--ih-border-light);\n  letter-spacing: 0.5px;\n}\n\n/* Message Row (exact 4 buttons like Image 1 & 2) */\n.ih-msg-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 6px 12px;\n  border-bottom: 1px solid var(--ih-border-light);\n  transition: background 0.12s ease;\n}\n\n.ih-msg-row:hover {\n  background: var(--ih-bg-hover);\n}\n\n.ih-msg-row-left {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.ih-msg-icon-status {\n  font-size: 12px;\n  font-weight: bold;\n}\n.ih-status-ok { color: var(--ih-success); }\n.ih-status-err { color: var(--ih-error); }\n.ih-status-warn { color: var(--ih-warning); }\n\n.ih-msg-time-label {\n  font-family: monospace;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ih-text-primary);\n}\n\n.ih-msg-actions {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.ih-action-icon-btn {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  background: transparent;\n  border: 1px solid var(--ih-border);\n  border-radius: 4px;\n  color: var(--ih-text-secondary);\n  cursor: pointer;\n  padding: 0;\n  font-size: 11px;\n  font-weight: bold;\n  transition: all 0.15s ease;\n}\n\n.ih-action-icon-btn:hover {\n  background: var(--ih-bg-active);\n  color: var(--ih-accent);\n  border-color: var(--ih-accent);\n}\n\n.ih-action-icon-btn.ih-inline-trace-active {\n  background: var(--ih-success) !important;\n  color: #ffffff !important;\n  border-color: var(--ih-success) !important;\n}\n\n.ih-action-icon-btn svg {\n  width: 14px;\n  height: 14px;\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 2;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.ih-trace-letter {\n  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;\n  font-weight: 700;\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* Cards & Views */\n.ih-card {\n  background: var(--ih-bg-secondary);\n  border: 1px solid var(--ih-border);\n  border-radius: 8px;\n  padding: 12px;\n  margin: 12px;\n}\n\n.ih-card-title {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ih-text-primary);\n  margin-bottom: 8px;\n}\n\n/* Key-Value Inspection Rows */\n.ih-kv-row {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  padding: 5px 0;\n  border-bottom: 1px solid var(--ih-border-light);\n  font-size: 12px;\n}\n\n.ih-kv-label {\n  color: var(--ih-text-secondary);\n  font-weight: 500;\n}\n\n.ih-kv-value {\n  color: var(--ih-text-primary);\n  font-family: monospace;\n  font-size: 11px;\n  max-width: 190px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* Jump to Menu Popover */\n.ih-jump-menu {\n  position: absolute;\n  right: calc(var(--ih-rail-width) + 8px);\n  top: 150px;\n  background: var(--ih-bg-primary);\n  border: 1px solid var(--ih-border);\n  border-radius: 8px;\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);\n  padding: 6px;\n  width: 190px;\n  z-index: 9999;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.ih-jump-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 10px;\n  font-size: 12px;\n  color: var(--ih-text-primary);\n  text-decoration: none;\n  border-radius: 4px;\n  cursor: pointer;\n  background: transparent;\n  border: none;\n  text-align: left;\n}\n\n.ih-jump-item:hover {\n  background: var(--ih-bg-hover);\n  color: var(--ih-accent);\n}\n\n.ih-jump-item svg {\n  flex-shrink: 0;\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 2;\n}\n\n/* Empty State */\n.ih-empty-state {\n  text-align: center;\n  padding: 36px 16px;\n  color: var(--ih-text-muted);\n  font-size: 12px;\n}\n\n.ih-empty-state svg {\n  width: 32px;\n  height: 32px;\n  fill: var(--ih-text-muted);\n  margin-bottom: 8px;\n}\n\n/* Buttons */\n.ih-btn-primary {\n  background: var(--ih-accent);\n  color: #fff;\n  border: none;\n  padding: 6px 12px;\n  border-radius: 6px;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  transition: background 0.15s ease;\n}\n\n.ih-btn-primary:hover {\n  background: var(--ih-accent-hover);\n}\n\n.ih-btn-secondary {\n  background: var(--ih-bg-hover);\n  color: var(--ih-text-primary);\n  border: 1px solid var(--ih-border);\n  padding: 4px 10px;\n  border-radius: 6px;\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.ih-btn-secondary:hover {\n  background: var(--ih-bg-active);\n}\n';
+  var drawer_default = '/**\n * IntegrationHelper Drawer Stylesheet.\n * Encapsulated inside Shadow DOM.\n * Immune to SAP UI5 CSS leakage.\n * Default Theme: Clean Light / White matching SAP Horizon.\n * Dark Theme: Activated when browser or SAP Integration Suite is in dark mode.\n */\n\n:host {\n  /* Default: Clean White / Light Theme */\n  --ih-bg-primary: #ffffff;\n  --ih-bg-secondary: #f7f8fa;\n  --ih-bg-hover: #ebeef2;\n  --ih-bg-active: #e1e5ea;\n  --ih-text-primary: #1d2d3e;\n  --ih-text-secondary: #556b82;\n  --ih-text-muted: #798d9f;\n  --ih-accent: #0070f2;\n  --ih-accent-hover: #0056b3;\n  --ih-border: #d5d9e0;\n  --ih-border-light: #e5e8ed;\n  --ih-success: #107e3e;\n  --ih-error: #c11f1f;\n  --ih-warning: #e9730c;\n  --ih-shadow: none;\n  --ih-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;\n  --ih-drawer-width: 380px;\n  --ih-rail-width: 44px;\n  --ih-z-drawer: 9000;\n\n  all: initial;\n  font-family: var(--ih-font);\n  font-size: 13px;\n  line-height: 1.4;\n  color: var(--ih-text-primary);\n  box-sizing: border-box;\n}\n\n:host([data-theme="dark"]) {\n  --ih-bg-primary: #1e1e24;\n  --ih-bg-secondary: #282830;\n  --ih-bg-hover: #32323c;\n  --ih-bg-active: #3a3a46;\n  --ih-text-primary: #f0f0f4;\n  --ih-text-secondary: #a0a0b0;\n  --ih-text-muted: #707080;\n  --ih-accent: #0a84ff;\n  --ih-accent-hover: #0070e0;\n  --ih-border: #3c3c48;\n  --ih-border-light: #484856;\n  --ih-success: #30d158;\n  --ih-error: #ff453a;\n  --ih-warning: #ffd60a;\n  --ih-shadow: none;\n}\n\n*, *::before, *::after {\n  box-sizing: inherit;\n}\n\n/* Slide-Out Drawer Root - Zero left shadow to prevent canvas shadow blur */\n.ih-drawer-root {\n  position: fixed;\n  top: 0;\n  right: 0;\n  bottom: 0;\n  height: 100vh;\n  width: var(--ih-drawer-width);\n  background: var(--ih-bg-primary);\n  border-left: 1px solid var(--ih-border);\n  box-shadow: none !important;\n  display: flex;\n  flex-direction: row;\n  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);\n  will-change: transform;\n  z-index: var(--ih-z-drawer);\n}\n\n.ih-drawer-collapsed {\n  transform: translateX(calc(var(--ih-drawer-width) - var(--ih-rail-width)));\n}\n\n/* 44px Utility Rail */\n.ih-drawer-rail {\n  width: var(--ih-rail-width);\n  height: 100vh;\n  position: absolute;\n  left: 0;\n  top: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  padding: 8px 0;\n  background: var(--ih-bg-secondary);\n  border-right: 1px solid var(--ih-border);\n  user-select: none;\n  z-index: 2;\n  overflow-y: auto;\n  overflow-x: hidden;\n}\n\n.ih-drawer-rail::-webkit-scrollbar {\n  display: none;\n}\n\n.ih-rail-logo {\n  width: 32px;\n  height: 32px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  cursor: pointer;\n  border-radius: 8px;\n  margin-bottom: 6px;\n  transition: background 0.15s ease;\n}\n\n.ih-rail-logo:hover {\n  background: var(--ih-bg-hover);\n}\n\n.ih-rail-logo svg {\n  width: 22px;\n  height: 22px;\n  fill: var(--ih-accent);\n}\n\n.ih-rail-section-label {\n  font-size: 8px;\n  font-weight: 800;\n  text-transform: uppercase;\n  color: var(--ih-text-muted);\n  letter-spacing: 0.5px;\n  margin: 6px 0 2px 0;\n  text-align: center;\n}\n\n.ih-rail-divider {\n  width: 24px;\n  height: 1px;\n  background: var(--ih-border);\n  margin: 5px 0;\n  flex-shrink: 0;\n}\n\n.ih-rail-btn {\n  width: 36px;\n  height: 36px;\n  background: transparent;\n  border: none;\n  color: var(--ih-text-secondary);\n  cursor: pointer;\n  border-radius: 8px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  margin-bottom: 3px;\n  position: relative;\n  transition: all 0.15s ease;\n  flex-shrink: 0;\n}\n\n.ih-rail-btn:hover {\n  color: var(--ih-text-primary);\n  background: var(--ih-bg-hover);\n}\n\n.ih-rail-btn-active {\n  color: var(--ih-accent) !important;\n  background: var(--ih-bg-active) !important;\n  box-shadow: inset 3px 0 0 var(--ih-accent);\n}\n\n.ih-rail-btn svg {\n  width: 18px;\n  height: 18px;\n  fill: currentColor;\n}\n\n/* Pulsing red dot for active trace */\n.ih-rail-dot-active {\n  position: absolute;\n  top: 4px;\n  right: 4px;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #ff3b30;\n  box-shadow: 0 0 6px rgba(255, 59, 48, 0.8);\n  animation: ih-pulse 2s infinite ease-in-out;\n}\n\n@keyframes ih-pulse {\n  0% { transform: scale(0.9); opacity: 0.8; }\n  50% { transform: scale(1.25); opacity: 1; }\n  100% { transform: scale(0.9); opacity: 0.8; }\n}\n\n/* Pulsing red dot for keystore alert */\n.ih-rail-dot-alert {\n  position: absolute;\n  top: 4px;\n  right: 4px;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: var(--ih-error);\n  box-shadow: 0 0 6px rgba(193, 31, 31, 0.8);\n  animation: ih-pulse 2s infinite ease-in-out;\n  pointer-events: none;\n}\n\n/* Rail Environment Status Dot (Visible when drawer is collapsed) */\n.ih-rail-env-dot {\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  margin: 2px auto 6px auto;\n  cursor: default;\n  transition: transform 0.2s ease, background-color 0.2s ease;\n  flex-shrink: 0;\n}\n\n.ih-rail-env-dot:hover {\n  transform: scale(1.3);\n}\n\n.ih-rail-env-dot--DEV {\n  background-color: var(--ih-success);\n  box-shadow: 0 0 6px var(--ih-success);\n}\n\n.ih-rail-env-dot--QA {\n  background-color: var(--ih-warning);\n  box-shadow: 0 0 6px var(--ih-warning);\n}\n\n.ih-rail-env-dot--PRD {\n  background-color: var(--ih-error);\n  box-shadow: 0 0 6px var(--ih-error);\n}\n\n.ih-rail-env-dot--UNKNOWN {\n  background-color: var(--ih-accent);\n  box-shadow: 0 0 6px var(--ih-accent);\n}\n\n/* Environment Traffic Light Badge (Header & Info View) */\n.ih-env-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 7px;\n  border-radius: 10px;\n  font-size: 10px;\n  font-weight: 700;\n  letter-spacing: 0.5px;\n  text-transform: uppercase;\n  line-height: 1;\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.ih-env-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background-color: currentColor;\n  box-shadow: 0 0 5px currentColor;\n  flex-shrink: 0;\n}\n\n.ih-env-badge--DEV {\n  background: rgba(48, 209, 88, 0.15);\n  color: var(--ih-success);\n  border: 1px solid rgba(48, 209, 88, 0.3);\n}\n\n.ih-env-badge--QA {\n  background: rgba(233, 115, 12, 0.15);\n  color: var(--ih-warning);\n  border: 1px solid rgba(233, 115, 12, 0.3);\n}\n\n.ih-env-badge--PRD {\n  background: rgba(193, 31, 31, 0.15);\n  color: var(--ih-error);\n  border: 1px solid rgba(193, 31, 31, 0.3);\n}\n\n.ih-env-badge--UNKNOWN {\n  background: rgba(0, 112, 242, 0.15);\n  color: var(--ih-accent);\n  border: 1px solid rgba(0, 112, 242, 0.3);\n}\n\n.ih-pill {\n  display: inline-flex;\n  align-items: center;\n  padding: 2px 8px;\n  border-radius: 12px;\n  font-size: 11px;\n  font-weight: 600;\n  background: var(--ih-bg-hover);\n  color: var(--ih-text-secondary);\n  border: 1px solid var(--ih-border);\n}\n\n.ih-rail-badge {\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  min-width: 14px;\n  height: 14px;\n  padding: 0 3px;\n  border-radius: 7px;\n  background: var(--ih-accent);\n  color: #fff;\n  font-size: 9px;\n  font-weight: 700;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  line-height: 1;\n}\n\n.ih-rail-footer {\n  margin-top: auto;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  width: 100%;\n  padding-top: 6px;\n}\n\n/* 336px Drawer Body */\n.ih-drawer-body {\n  margin-left: var(--ih-rail-width);\n  flex: 1;\n  height: 100vh;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  background: var(--ih-bg-primary);\n}\n\n/* Drawer Header */\n.ih-drawer-header {\n  height: 48px;\n  padding: 0 14px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  border-bottom: 1px solid var(--ih-border);\n  background: var(--ih-bg-secondary);\n  flex-shrink: 0;\n}\n\n.ih-drawer-title-group {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.ih-drawer-title {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--ih-text-primary);\n  white-space: nowrap;\n}\n\n.ih-drawer-subtitle {\n  font-size: 11px;\n  color: var(--ih-text-muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.ih-drawer-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.ih-icon-btn {\n  width: 28px;\n  height: 28px;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  background: transparent;\n  border: none;\n  color: var(--ih-text-secondary);\n  cursor: pointer;\n  border-radius: 6px;\n  transition: all 0.15s ease;\n}\n\n.ih-icon-btn:hover {\n  background: var(--ih-bg-hover);\n  color: var(--ih-text-primary);\n}\n\n.ih-icon-btn-active {\n  background: var(--ih-bg-active);\n  color: var(--ih-accent);\n}\n\n.ih-icon-btn svg {\n  width: 16px;\n  height: 16px;\n  fill: currentColor;\n}\n\n/* Drawer Content Container */\n.ih-drawer-content {\n  flex: 1;\n  overflow-y: auto;\n  overflow-x: hidden;\n  padding: 0;\n}\n\n/* Messages Header Bar (matching Image 1) */\n.ih-messages-header {\n  padding: 10px 14px;\n  background: var(--ih-bg-secondary);\n  border-bottom: 1px solid var(--ih-border);\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.ih-messages-meta {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  font-size: 11px;\n  color: var(--ih-text-secondary);\n}\n\n.ih-messages-status-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n}\n\n.ih-status-badge-started {\n  font-weight: 700;\n  color: var(--ih-success);\n  font-size: 12px;\n}\n\n/* Trace Action Bar */\n.ih-trace-bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 8px 12px;\n  background: var(--ih-bg-secondary);\n  border-bottom: 1px solid var(--ih-border);\n}\n\n.ih-trace-toggle-btn {\n  background: var(--ih-accent);\n  color: #fff;\n  border: none;\n  padding: 5px 12px;\n  border-radius: 6px;\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n  transition: background 0.15s ease;\n}\n\n.ih-trace-toggle-btn:hover {\n  background: var(--ih-accent-hover);\n}\n\n.ih-trace-toggle-btn.ih-active {\n  background: var(--ih-error);\n}\n\n/* Date Group Header */\n.ih-date-separator {\n  padding: 6px 12px;\n  font-size: 11px;\n  font-weight: 700;\n  color: var(--ih-text-muted);\n  background: var(--ih-bg-secondary);\n  border-bottom: 1px solid var(--ih-border-light);\n  letter-spacing: 0.5px;\n}\n\n/* Message Row (exact 4 buttons like Image 1 & 2) */\n.ih-msg-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 6px 12px;\n  border-bottom: 1px solid var(--ih-border-light);\n  transition: background 0.12s ease;\n}\n\n.ih-msg-row:hover {\n  background: var(--ih-bg-hover);\n}\n\n.ih-msg-row-left {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n\n.ih-msg-icon-status {\n  font-size: 12px;\n  font-weight: bold;\n}\n.ih-status-ok { color: var(--ih-success); }\n.ih-status-err { color: var(--ih-error); }\n.ih-status-warn { color: var(--ih-warning); }\n\n.ih-msg-time-label {\n  font-family: monospace;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ih-text-primary);\n}\n\n.ih-msg-actions {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n}\n\n.ih-action-icon-btn {\n  width: 24px;\n  height: 24px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  background: transparent;\n  border: 1px solid var(--ih-border);\n  border-radius: 4px;\n  color: var(--ih-text-secondary);\n  cursor: pointer;\n  padding: 0;\n  font-size: 11px;\n  font-weight: bold;\n  transition: all 0.15s ease;\n}\n\n.ih-action-icon-btn:hover {\n  background: var(--ih-bg-active);\n  color: var(--ih-accent);\n  border-color: var(--ih-accent);\n}\n\n.ih-action-icon-btn.ih-inline-trace-active {\n  background: var(--ih-success) !important;\n  color: #ffffff !important;\n  border-color: var(--ih-success) !important;\n}\n\n.ih-action-icon-btn svg {\n  width: 14px;\n  height: 14px;\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 2;\n  stroke-linecap: round;\n  stroke-linejoin: round;\n}\n\n.ih-trace-letter {\n  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;\n  font-weight: 700;\n  font-size: 11px;\n  line-height: 1;\n}\n\n/* Cards & Views */\n.ih-card {\n  background: var(--ih-bg-secondary);\n  border: 1px solid var(--ih-border);\n  border-radius: 8px;\n  padding: 12px;\n  margin: 12px;\n}\n\n.ih-card-title {\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--ih-text-primary);\n  margin-bottom: 8px;\n}\n\n/* Key-Value Inspection Rows */\n.ih-kv-row {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  padding: 5px 0;\n  border-bottom: 1px solid var(--ih-border-light);\n  font-size: 12px;\n}\n\n.ih-kv-label {\n  color: var(--ih-text-secondary);\n  font-weight: 500;\n}\n\n.ih-kv-value {\n  color: var(--ih-text-primary);\n  font-family: monospace;\n  font-size: 11px;\n  max-width: 190px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n/* Jump to Menu Popover */\n.ih-jump-menu {\n  position: absolute;\n  right: calc(var(--ih-rail-width) + 8px);\n  top: 150px;\n  background: var(--ih-bg-primary);\n  border: 1px solid var(--ih-border);\n  border-radius: 8px;\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);\n  padding: 6px;\n  width: 190px;\n  z-index: 9999;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.ih-jump-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 10px;\n  font-size: 12px;\n  color: var(--ih-text-primary);\n  text-decoration: none;\n  border-radius: 4px;\n  cursor: pointer;\n  background: transparent;\n  border: none;\n  text-align: left;\n}\n\n.ih-jump-item:hover {\n  background: var(--ih-bg-hover);\n  color: var(--ih-accent);\n}\n\n.ih-jump-item svg {\n  flex-shrink: 0;\n  fill: none;\n  stroke: currentColor;\n  stroke-width: 2;\n}\n\n/* Empty State */\n.ih-empty-state {\n  text-align: center;\n  padding: 36px 16px;\n  color: var(--ih-text-muted);\n  font-size: 12px;\n}\n\n.ih-empty-state svg {\n  width: 32px;\n  height: 32px;\n  fill: var(--ih-text-muted);\n  margin-bottom: 8px;\n}\n\n/* Buttons */\n.ih-btn-primary {\n  background: var(--ih-accent);\n  color: #fff;\n  border: none;\n  padding: 6px 12px;\n  border-radius: 6px;\n  font-size: 12px;\n  font-weight: 500;\n  cursor: pointer;\n  transition: background 0.15s ease;\n}\n\n.ih-btn-primary:hover {\n  background: var(--ih-accent-hover);\n}\n\n.ih-btn-secondary {\n  background: var(--ih-bg-hover);\n  color: var(--ih-text-primary);\n  border: 1px solid var(--ih-border);\n  padding: 4px 10px;\n  border-radius: 6px;\n  font-size: 11px;\n  cursor: pointer;\n}\n\n.ih-btn-secondary:hover {\n  background: var(--ih-bg-active);\n}\n';
 
   // src/content/index.ts
   var drawerInstance = null;

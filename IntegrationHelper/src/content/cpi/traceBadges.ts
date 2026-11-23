@@ -78,6 +78,15 @@ export class TraceBadgeManager {
   private static markedElements: (HTMLElement | SVGElement)[] = [];
   private static isScanning = false;
 
+  public static isStepError(step?: CpiTraceRunStep | null): boolean {
+    if (!step) return false;
+    return (
+      step.Error === true ||
+      (typeof step.Error === 'string' && step.Error.toLowerCase() === 'true') ||
+      (Boolean(step.Error) && step.Error !== 'false')
+    );
+  }
+
   public static init(onBadgeClick: TraceBadgeClickCallback, autoScan = false): void {
     this.onBadgeClick = onBadgeClick;
     if (autoScan) {
@@ -161,9 +170,9 @@ export class TraceBadgeManager {
     });
     this.markedElements = [];
 
-    // 2. Remove all injected badge groups from the SVG canvas
-    document.querySelectorAll('.ih-trace-badge').forEach((badge) => {
-      badge.parentNode?.removeChild(badge);
+    // 2. Remove all injected badge groups and scrubber pills from the SVG canvas
+    document.querySelectorAll('.ih-trace-badge, .ih-iteration-scrubber').forEach((el) => {
+      el.parentNode?.removeChild(el);
     });
 
     // 3. Clear data-ih-badge-injected attribute from all edge containers
@@ -192,15 +201,28 @@ export class TraceBadgeManager {
    * Trace inspection is performed via clickable envelope badges positioned on sequence flow lines.
    */
   private static markExecutedSteps(steps: CpiTraceRunStep[], runId: string): void {
+    // Group steps by ModelStepId || StepId to identify multi-iteration loops / splitters
+    const stepGroups = new Map<string, CpiTraceRunStep[]>();
     steps.forEach((step) => {
-      const candidateIds = [step.ModelStepId, step.StepId].filter((id): id is string => Boolean(id));
+      const key = step.ModelStepId || step.StepId;
+      if (!key) return;
+      if (!stepGroups.has(key)) {
+        stepGroups.set(key, []);
+      }
+      stepGroups.get(key)!.push(step);
+    });
+
+    stepGroups.forEach((groupSteps, stepKey) => {
+      const firstStep = groupSteps[0];
+      if (!firstStep) return;
+
+      const candidateIds = [firstStep.ModelStepId, firstStep.StepId, stepKey].filter(
+        (id): id is string => Boolean(id)
+      );
       if (candidateIds.length === 0) return;
 
-      const durationMs = this.calculateStepDuration(step);
-      const isError =
-        step.Error === true ||
-        (typeof step.Error === 'string' && step.Error.toLowerCase() === 'true') ||
-        (Boolean(step.Error) && step.Error !== 'false');
+      const durationMs = this.calculateStepDuration(firstStep);
+      const isError = this.isStepError(firstStep);
 
       // Check if this step is directly an edge or connection
       let edgeEl: SVGGElement | SVGPathElement | null = null;
@@ -221,9 +243,10 @@ export class TraceBadgeManager {
           this.injectBadgeOnFlow(visualPath, containerGroup, {
             durationMs,
             runId,
-            childCount: step.ChildCount,
+            childCount: firstStep.ChildCount,
             isError,
             stepId: matchedId,
+            iterations: groupSteps,
           });
         }
         return;
@@ -255,9 +278,10 @@ export class TraceBadgeManager {
           this.injectBadgeOnFlow(connectingFlow.path, connectingFlow.container, {
             durationMs,
             runId,
-            childCount: step.ChildCount,
+            childCount: firstStep.ChildCount,
             isError,
             stepId: matchedId,
+            iterations: groupSteps,
           });
         }
       }
@@ -761,6 +785,7 @@ export class TraceBadgeManager {
       childCount?: number;
       isError?: boolean;
       stepId?: string;
+      iterations?: CpiTraceRunStep[];
     }
   ): void {
     if (
@@ -832,7 +857,21 @@ export class TraceBadgeManager {
       }
     }
 
-    const isError = Boolean(stepOptions?.isError);
+    let iterations = stepOptions?.iterations;
+    if (!iterations && stepOptions?.childCount === undefined && (stepOptions?.stepId || cleanId)) {
+      const targetId = stepOptions?.stepId || cleanId;
+      const matched = TraceBadgeManager.activeSteps.filter(
+        (s) => s.ModelStepId === targetId || s.StepId === targetId
+      );
+      if (matched.length > 1) {
+        iterations = matched;
+      }
+    }
+    const isMultiIteration = Boolean(iterations && iterations.length > 1);
+    const totalIterations = iterations ? iterations.length : 1;
+    let activeIterationIndex = 0;
+
+    const isError = iterations ? this.isStepError(iterations[0]) : Boolean(stepOptions?.isError);
     const badgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     badgeGroup.id = badgeId;
     badgeGroup.setAttribute('class', `ih-trace-badge ${isError ? 'ih-trace-badge-error' : 'ih-trace-badge-success'}`);
@@ -865,30 +904,180 @@ export class TraceBadgeManager {
     badgeGroup.appendChild(rect);
     badgeGroup.appendChild(icon);
 
+    // Multi-iteration canvas scrubber pill (R4)
+    if (isMultiIteration && iterations) {
+      const scrubber = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      scrubber.setAttribute('class', 'ih-iteration-scrubber');
+      scrubber.setAttribute('transform', 'translate(18, -9)');
+      scrubber.setAttribute('style', 'cursor: default; pointer-events: auto;');
+
+      // Scrubber pill background
+      const pillBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      pillBg.setAttribute('class', 'ih-scrubber-pill-bg');
+      pillBg.setAttribute('x', '0');
+      pillBg.setAttribute('y', '0');
+      pillBg.setAttribute('width', '88');
+      pillBg.setAttribute('height', '18');
+      pillBg.setAttribute('rx', '9');
+      pillBg.setAttribute('fill', '#1e293b');
+      pillBg.setAttribute('stroke', '#334155');
+      pillBg.setAttribute('stroke-width', '1');
+      scrubber.appendChild(pillBg);
+
+      // Clickable Prev arrow
+      const prevGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      prevGroup.setAttribute('class', 'ih-scrubber-prev');
+      prevGroup.setAttribute('role', 'button');
+      prevGroup.setAttribute('aria-label', 'Previous Iteration');
+      prevGroup.setAttribute('style', 'cursor: default; opacity: 0.4;');
+
+      const prevHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      prevHit.setAttribute('x', '0');
+      prevHit.setAttribute('y', '0');
+      prevHit.setAttribute('width', '18');
+      prevHit.setAttribute('height', '18');
+      prevHit.setAttribute('fill', 'transparent');
+
+      const prevPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      prevPath.setAttribute('d', 'M 11 5 L 6 9 L 11 13');
+      prevPath.setAttribute('stroke', '#94a3b8');
+      prevPath.setAttribute('stroke-width', '1.5');
+      prevPath.setAttribute('fill', 'none');
+      prevPath.setAttribute('stroke-linecap', 'round');
+      prevPath.setAttribute('stroke-linejoin', 'round');
+
+      prevGroup.appendChild(prevHit);
+      prevGroup.appendChild(prevPath);
+      scrubber.appendChild(prevGroup);
+
+      // Iteration text (Trace 1/N)
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('class', 'ih-scrubber-text');
+      text.setAttribute('x', '44');
+      text.setAttribute('y', '12.5');
+      text.setAttribute('fill', '#f8fafc');
+      text.setAttribute('font-size', '9');
+      text.setAttribute('font-family', '-apple-system, BlinkMacSystemFont, sans-serif');
+      text.setAttribute('font-weight', '600');
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('style', 'user-select: none; pointer-events: none;');
+      text.textContent = `Trace 1/${totalIterations}`;
+      scrubber.appendChild(text);
+
+      // Clickable Next arrow
+      const nextGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      nextGroup.setAttribute('class', 'ih-scrubber-next');
+      nextGroup.setAttribute('role', 'button');
+      nextGroup.setAttribute('aria-label', 'Next Iteration');
+      nextGroup.setAttribute(
+        'style',
+        totalIterations > 1 ? 'cursor: pointer; opacity: 1;' : 'cursor: default; opacity: 0.4;'
+      );
+
+      const nextHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      nextHit.setAttribute('x', '70');
+      nextHit.setAttribute('y', '0');
+      nextHit.setAttribute('width', '18');
+      nextHit.setAttribute('height', '18');
+      nextHit.setAttribute('fill', 'transparent');
+
+      const nextPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      nextPath.setAttribute('d', 'M 77 5 L 82 9 L 77 13');
+      nextPath.setAttribute('stroke', '#94a3b8');
+      nextPath.setAttribute('stroke-width', '1.5');
+      nextPath.setAttribute('fill', 'none');
+      nextPath.setAttribute('stroke-linecap', 'round');
+      nextPath.setAttribute('stroke-linejoin', 'round');
+
+      nextGroup.appendChild(nextHit);
+      nextGroup.appendChild(nextPath);
+      scrubber.appendChild(nextGroup);
+
+      const updateIteration = (newIndex: number) => {
+        if (newIndex < 0) newIndex = 0;
+        if (newIndex >= totalIterations) newIndex = totalIterations - 1;
+        activeIterationIndex = newIndex;
+
+        text.textContent = `Trace ${activeIterationIndex + 1}/${totalIterations}`;
+
+        if (activeIterationIndex === 0) {
+          prevGroup.setAttribute('style', 'cursor: default; opacity: 0.4;');
+        } else {
+          prevGroup.setAttribute('style', 'cursor: pointer; opacity: 1;');
+        }
+
+        if (activeIterationIndex === totalIterations - 1) {
+          nextGroup.setAttribute('style', 'cursor: default; opacity: 0.4;');
+        } else {
+          nextGroup.setAttribute('style', 'cursor: pointer; opacity: 1;');
+        }
+
+        const currentStep = iterations[activeIterationIndex]!;
+        const stepHasError = this.isStepError(currentStep);
+
+        badgeGroup.setAttribute(
+          'class',
+          `ih-trace-badge ${stepHasError ? 'ih-trace-badge-error' : 'ih-trace-badge-success'}`
+        );
+        rect.setAttribute(
+          'class',
+          `ih-trace-badge-bg ${stepHasError ? 'ih-trace-badge-bg-error' : 'ih-trace-badge-bg-success'}`
+        );
+        rect.setAttribute('fill', stepHasError ? '#d32f2f' : '#107e3e');
+
+        if (stepHasError) {
+          path.classList.add('ih-trace-flow-error');
+        } else {
+          path.classList.remove('ih-trace-flow-error');
+        }
+      };
+
+      prevGroup.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (activeIterationIndex > 0) {
+          updateIteration(activeIterationIndex - 1);
+        }
+      });
+
+      nextGroup.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (activeIterationIndex < totalIterations - 1) {
+          updateIteration(activeIterationIndex + 1);
+        }
+      });
+
+      badgeGroup.appendChild(scrubber);
+    }
+
     badgeGroup.addEventListener('click', (e) => {
       e.stopPropagation();
       e.preventDefault();
       logger.info(`[TraceBadgeManager] Clicked trace envelope badge [${cleanId}]`);
 
-      const matchingStep = TraceBadgeManager.activeSteps.find(
-        (s) =>
-          (stepOptions?.childCount !== undefined
-            ? s.ChildCount === stepOptions.childCount
-            : (stepOptions?.stepId && (s.ModelStepId === stepOptions.stepId || s.StepId === stepOptions.stepId)) ||
-              (cleanId && (s.ModelStepId === cleanId || s.StepId === cleanId)))
-      ) || {
-        StepId: stepOptions?.stepId || cleanId,
-        ModelStepId: stepOptions?.stepId || cleanId,
-        ChildCount: stepOptions?.childCount ?? 1,
-        RunId: stepOptions?.runId || TraceBadgeManager.activeRunId,
-        Error: isError,
-      };
+      const matchingStep = (iterations && iterations[activeIterationIndex]) ||
+        TraceBadgeManager.activeSteps.find(
+          (s) =>
+            (stepOptions?.childCount !== undefined
+              ? s.ChildCount === stepOptions.childCount
+              : (stepOptions?.stepId && (s.ModelStepId === stepOptions.stepId || s.StepId === stepOptions.stepId)) ||
+                (cleanId && (s.ModelStepId === cleanId || s.StepId === cleanId)))
+        ) || {
+          StepId: stepOptions?.stepId || cleanId,
+          ModelStepId: stepOptions?.stepId || cleanId,
+          ChildCount: stepOptions?.childCount ?? 1,
+          RunId: stepOptions?.runId || TraceBadgeManager.activeRunId,
+          Error: isError,
+        };
+
+      const currentStepIsError = this.isStepError(matchingStep);
 
       // Open Big Screen Floating Modal matching CPI Helper
       TraceModal.show({
         step: matchingStep,
         runId: stepOptions?.runId || TraceBadgeManager.activeRunId,
-        allSteps: TraceBadgeManager.activeSteps.length > 0 ? TraceBadgeManager.activeSteps : [matchingStep],
+        allSteps: iterations && iterations.length > 0 ? iterations : (TraceBadgeManager.activeSteps.length > 0 ? TraceBadgeManager.activeSteps : [matchingStep]),
         urlExtension: TraceBadgeManager.activeUrlExtension,
       });
 
@@ -897,8 +1086,8 @@ export class TraceBadgeManager {
           sequenceFlowId: stepOptions?.stepId || cleanId,
           durationMs: stepOptions?.durationMs ?? 15,
           runId: stepOptions?.runId,
-          childCount: stepOptions?.childCount,
-          isError,
+          childCount: matchingStep.ChildCount,
+          isError: currentStepIsError,
         });
       }
     });
