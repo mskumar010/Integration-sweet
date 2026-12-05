@@ -16,3 +16,5 @@ IntegrationHelper/dist/
 IntegrationHelper/dist-firefox/
 *.zip
 !releases/*.zip
+#others
+.vscode
