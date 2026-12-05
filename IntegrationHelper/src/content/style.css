@@ -1,15 +1,21 @@
 /**
- * IntegrationHelper Global Stylesheet.
- * Injected on SAP Integration Suite host page.
- * Styles inline trace sequence flow envelope badges (.ih-trace-badge),
- * active flows, and unblocked native step shape outlines.
- * Enforces page push margin so the drawer never covers the canvas.
+ * Integration Sweet Host Page Stylesheet.
+ * Scoped strictly to .ih- classes for BPMN canvas trace badges, step outlines,
+ * and a single-root docked viewport reserve so right-side SAP controls stay visible.
  */
+
+html[data-ih-dock-width] body {
+  box-sizing: border-box;
+  width: calc(100vw - var(--ih-dock-width, 0px));
+  max-width: calc(100vw - var(--ih-dock-width, 0px));
+  overflow-x: hidden;
+  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
 
 /* Sequence Flow Envelope Trace Badges */
 .ih-trace-badge {
   cursor: pointer;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
   pointer-events: auto !important;
 }
 
@@ -18,7 +24,7 @@
 }
 
 .ih-trace-badge:hover rect {
-  filter: brightness(1.2);
+  filter: brightness(1.18);
   stroke: #ffffff;
   stroke-width: 1.5px;
 }
@@ -31,61 +37,220 @@
   fill: #d32f2f !important;
 }
 
-/* Active trace sequence flow glow */
+/* Active trace sequence flow lines */
 path.ih-trace-flow-active {
   stroke: #107e3e !important;
   stroke-width: 2.5px !important;
-  filter: drop-shadow(0 0 3px rgba(16, 126, 62, 0.6));
+  filter: drop-shadow(0 0 3px rgba(16, 126, 62, 0.55));
 }
 
 path.ih-trace-flow-error {
   stroke: #d32f2f !important;
   stroke-width: 2.5px !important;
-  filter: drop-shadow(0 0 3px rgba(211, 47, 47, 0.6));
+  filter: drop-shadow(0 0 3px rgba(211, 47, 47, 0.55));
 }
 
-/* Unblocked Native Step Shapes - do NOT intercept clicks or override cursor */
-.ih-trace-active-step,
-.cpiHelper_inlineInfo {
+/* Unblocked Native Step Shapes - native UI5 clicks remain unobstructed */
+.ih-trace-active-step {
   stroke: #107e3e !important;
-  stroke-width: 2px !important;
-  pointer-events: auto;
+  stroke-width: 2.2px !important;
   transition: stroke 0.15s ease;
 }
 
-.ih-trace-active-step[ch_inline_active="true"],
-.cpiHelper_inlineInfo[ch_inline_active] {
-  stroke: #218d76 !important;
-  stroke-width: 2.5px !important;
-}
-
-.ih-trace-active-step.ih-step-error,
-.cpiHelper_inlineInfo.cpiHelper_inlineInfo_error {
+.ih-trace-active-step.ih-step-error {
   stroke: #d32f2f !important;
-  stroke-width: 2px !important;
+  stroke-width: 2.4px !important;
 }
 
-/* Page Push Layout: Pushes SAP UI beside the drawer without layout thrashing */
-html body.ih-drawer-open {
-  margin-right: 380px !important;
-  box-sizing: border-box !important;
+/* Performance stats heatmap classes (traceModifer parity) */
+.ih-trace-active-step.ih-perf-min {
+  stroke: #7c3aed !important;
 }
 
-html body.ih-drawer-collapsed {
-  margin-right: 44px !important;
-  box-sizing: border-box !important;
+.ih-trace-active-step.ih-perf-belowavg {
+  stroke: #2563eb !important;
 }
 
-html body.ih-drawer-open #shell--toolPage,
-html body.ih-drawer-open #content,
-html body.ih-drawer-open .sapUiArea,
-html body.ih-drawer-open .cpi-canvas-container {
-  right: 380px !important;
+.ih-trace-active-step.ih-perf-avg {
+  stroke: #0891b2 !important;
 }
 
-html body.ih-drawer-collapsed #shell--toolPage,
-html body.ih-drawer-collapsed #content,
-html body.ih-drawer-collapsed .sapUiArea,
-html body.ih-drawer-collapsed .cpi-canvas-container {
-  right: 44px !important;
+.ih-trace-active-step.ih-perf-aboveavg {
+  stroke: #d97706 !important;
+}
+
+.ih-trace-active-step.ih-perf-max {
+  stroke: #dc2626 !important;
+}
+
+/* Integration Sweet Host Dark Mode & BPMN Diagram Styling (Dark-CPI aligned) */
+html[data-ih-page-dark="true"] {
+  --DarkCpiErrorColor: var(--sapNegativeColor, #ff5656);
+  --DarkCpiWarningColor: var(--sapCriticalColor, #ff882d);
+  --DarkCpiSuccessColor: var(--sapPositiveColor, #30b856);
+  --DarkCpiContent_Illustrative: #2a4259;
+  --DarkCpiContent_stroke_models: #427cac;
+  --DarkCpiTextColor: #ffffff;
+  --DarkCpiBaseColor: #1d2d3e;
+  --DarkCpiMessage_InformationBorderColor: #6bb3ff;
+  --DarkCpiList_SelectionBackgroundColor: #1d2d3e;
+  --DarkCpidashboard_BackgroundColor: #1d232a;
+}
+
+html[data-ih-page-dark="true"] #shell--toolHeader,
+html[data-ih-page-dark="true"] .sapUShellShellHead {
+  background-color: var(--DarkCpiBaseColor) !important;
+  color: var(--DarkCpiTextColor) !important;
+  border-bottom-color: var(--DarkCpiContent_Illustrative) !important;
+}
+
+html[data-ih-page-dark="true"] .cpides-propertySheetScrollContainer,
+html[data-ih-page-dark="true"] .cpides-allFlowStepScrollableContainer {
+  overflow: hidden auto;
+}
+
+html[data-ih-page-dark="true"] .sapMITH:not(.sapMITBTextOnly) .sapMITBSelected .sapUiIcon:is(.sapMITBFilterNegative, .sapMITBFilterPositive, .sapMITBFilterDefault, .sapMITBFilterNeutral, .sapMITBFilterCritical) {
+  color: var(--DarkCpiBaseColor) !important;
+}
+
+html[data-ih-page-dark="true"] .cpides-traced:not(.ih-trace-active-step) {
+  fill: var(--DarkCpiMessage_InformationBorderColor);
+}
+
+html[data-ih-page-dark="true"] .cpides-tracedWithError:not(.ih-trace-active-step),
+html[data-ih-page-dark="true"] .cpides-failure:not(.ih-trace-active-step) {
+  fill: var(--DarkCpiErrorColor);
+}
+
+html[data-ih-page-dark="true"] .cpides-success:not(.ih-trace-active-step) {
+  fill: var(--DarkCpiSuccessColor);
+}
+
+html[data-ih-page-dark="true"] .cpides-toolbarButton span {
+  border: 0;
+  color: var(--DarkCpiTextColor);
+}
+
+html[data-ih-page-dark="true"] #canvasContainer,
+html[data-ih-page-dark="true"] .sapUiBpmnCanvas,
+html[data-ih-page-dark="true"] .galilei-editor-svg,
+html[data-ih-page-dark="true"] svg[id*="canvas"] {
+  background-color: var(--DarkCpidashboard_BackgroundColor) !important;
+  color: var(--DarkCpiTextColor);
+}
+
+html[data-ih-page-dark="true"] svg text,
+html[data-ih-page-dark="true"] .shapeText,
+html[data-ih-page-dark="true"] .participantHeaderText,
+html[data-ih-page-dark="true"] .sequenceFlowLabel {
+  fill: var(--DarkCpiTextColor);
+}
+
+html[data-ih-page-dark="true"] .sapGalileiSelected:focus {
+  outline: none;
+}
+
+html[data-ih-page-dark="true"] .participant,
+html[data-ih-page-dark="true"] .participantHeader,
+html[data-ih-page-dark="true"] .subProcess {
+  stroke: var(--DarkCpiContent_Illustrative);
+  fill: var(--DarkCpiBaseColor);
+}
+
+html[data-ih-page-dark="true"] .sequenceFlow:not(.ih-trace-flow-active):not(.ih-trace-flow-error) {
+  stroke: #94a3b8;
+  stroke-width: 1;
+  fill: transparent;
+}
+
+html[data-ih-page-dark="true"] .messageFlow:not(.ih-trace-flow-active):not(.ih-trace-flow-error) {
+  stroke: #94a3b8;
+  stroke-width: 2;
+  fill: transparent;
+}
+
+html[data-ih-page-dark="true"] .event:not(.ih-trace-active-step),
+html[data-ih-page-dark="true"] .gateway:not(.ih-trace-active-step) {
+  stroke: var(--DarkCpiContent_stroke_models);
+  fill: var(--DarkCpiBaseColor);
+}
+
+html[data-ih-page-dark="true"] .endMessage,
+html[data-ih-page-dark="true"] .startEvent,
+html[data-ih-page-dark="true"] .endEvent {
+  stroke: var(--DarkCpiTextColor);
+  fill: var(--DarkCpiTextColor);
+}
+
+html[data-ih-page-dark="true"] .activity:not(.ih-trace-active-step) {
+  stroke: var(--DarkCpiMessage_InformationBorderColor);
+  fill: var(--DarkCpiList_SelectionBackgroundColor);
+}
+
+html[data-ih-page-dark="true"] .activityMarker,
+html[data-ih-page-dark="true"] .parallelGateway {
+  stroke: var(--DarkCpiTextColor);
+}
+
+html[data-ih-page-dark="true"] .error {
+  fill: var(--DarkCpiErrorColor);
+}
+
+html[data-ih-page-dark="true"] .warning {
+  fill: var(--DarkCpiWarningColor);
+}
+
+html[data-ih-page-dark="true"] .cpides-iflowPropMain .cpides-iflowPropSheetHeader,
+html[data-ih-page-dark="true"] .sapUiLoSplitterContent .sapMPageHeader > div {
+  background-color: var(--DarkCpiBaseColor) !important;
+}
+
+html[data-ih-page-dark="true"] .itopweb-background-white,
+html[data-ih-page-dark="true"] .itopweb-MessageDetailsTextArea,
+html[data-ih-page-dark="true"] .itopweb-HTMLControlInScrollableContainer {
+  background-color: var(--DarkCpidashboard_BackgroundColor);
+}
+
+html[data-ih-page-dark="true"] .cpiUiSplitterBarButton > .sapMBtnInner > .sapUiIcon {
+  color: rgb(77, 177, 255) !important;
+}
+
+html[data-ih-page-dark="true"] .sapUiLoSplitterContent .cpides-webuiEECanvasWrapper svg rect:not([fill='#9fcdeb'], [fill='#009de0']),
+html[data-ih-page-dark="true"] .sapUiLoSplitterContent .cpides-webuiEECanvasWrapper svg circle,
+html[data-ih-page-dark="true"] .sapUiLoSplitterContent .cpides-webuiEECanvasWrapper svg path:not([fill='#f5c346'], [stroke='#9fcdeb'], [fill='#9fcdeb'], [class], [stroke-linejoin='round']) {
+  fill: var(--DarkCpiContent_stroke_models) !important;
+}
+
+html[data-ih-page-dark="true"] .sapUiLoSplitterContent .cpides-webuiEECanvasWrapper svg path[stroke-linejoin='round'] {
+  stroke: var(--DarkCpiTextColor);
+}
+
+html[data-ih-page-dark="true"] [data-element-id^="BPMNShape_"]:not(.ih-trace-active-step) > rect,
+html[data-ih-page-dark="true"] [data-element-id^="BPMNShape_"]:not(.ih-trace-active-step) > circle,
+html[data-ih-page-dark="true"] [data-element-id^="BPMNShape_"]:not(.ih-trace-active-step) > polygon {
+  fill: var(--DarkCpiBaseColor) !important;
+  stroke: var(--DarkCpiContent_stroke_models) !important;
+}
+
+/* Dark-CPI SAP UI5 Scroll, Clipping & Config Dialog Layout Fixes (Light + Dark) */
+.cpides-propertySheetScrollContainer,
+.cpides-allFlowStepScrollableContainer {
+  overflow: hidden auto !important;
+}
+
+.cpides-allFlowStepScrollableContainer {
+  background-color: transparent !important;
+}
+
+.cpides-iflowModelerLayout,
+.cpides-iflowModelerLayout > .sapUiHLayoutChildWrapper:last-child {
+  overflow: hidden !important;
+}
+
+.sapUiLocalBusyIndicatorAnimation {
+  min-width: 3em;
+}
+
+.itopweb-MessageDetailsTextArea {
+  white-space-collapse: collapse;
 }

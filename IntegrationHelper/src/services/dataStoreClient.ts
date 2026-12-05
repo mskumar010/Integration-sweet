@@ -11,11 +11,24 @@
  * - Request queue limiting and 429/503 exponential backoff protection.
  */
 
+import {
+  decompressStreamBytes,
+  extractZipEntries,
+  isGzipBytes,
+  isZipBytes,
+  tryDecodeBase64ToBytes,
+} from '../common/archiveDecompressor';
 import { logger } from '../common/logger';
 import { prettifyPayload, PayloadType } from '../common/formatter';
 import { CpiApiClient } from '../content/cpi/api';
 
 export type PayloadFormatType = PayloadType;
+
+export interface ArchivePayloadFile {
+  name: string;
+  decoded: string;
+  formatted: string;
+}
 
 export interface FormattedPayloadResult {
   raw: string;
@@ -25,6 +38,7 @@ export interface FormattedPayloadResult {
   payloadType: PayloadFormatType;
   formattedChanged: boolean;
   sizeBytes: number;
+  archiveFiles?: ArchivePayloadFile[];
 }
 
 export interface PayloadResult extends FormattedPayloadResult {
@@ -254,6 +268,75 @@ export function decodeAndFormatPayload(rawInput: unknown): FormattedPayloadResul
     formattedChanged: prettified.changed || isBase64,
     sizeBytes,
   };
+}
+
+/**
+ * Decodes SAP CPI DataStore payloads including binary GZIP, ZIP archives, Base64-wrapped
+ * GZIP/ZIP blobs, and plain UTF-8/Base64 payloads using native DecompressionStream.
+ */
+export async function decodeCompressedDataStorePayload(
+  rawInput: unknown
+): Promise<FormattedPayloadResult> {
+  let bytes: Uint8Array | null = null;
+  let wasBase64 = false;
+
+  if (rawInput instanceof ArrayBuffer) {
+    bytes = new Uint8Array(rawInput);
+  } else if (ArrayBuffer.isView(rawInput)) {
+    bytes = new Uint8Array(rawInput.buffer, rawInput.byteOffset, rawInput.byteLength);
+  } else if (typeof rawInput === 'string') {
+    const b64Bytes = tryDecodeBase64ToBytes(rawInput);
+    if (b64Bytes && (isGzipBytes(b64Bytes) || isZipBytes(b64Bytes))) {
+      bytes = b64Bytes;
+      wasBase64 = true;
+    }
+  }
+
+  if (bytes && isGzipBytes(bytes)) {
+    const unpacked = await decompressStreamBytes(bytes, 'gzip');
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(unpacked);
+    const base = decodeAndFormatPayload(text);
+    return {
+      ...base,
+      isBase64: wasBase64,
+      formattedChanged: true,
+      sizeBytes: bytes.byteLength,
+    };
+  }
+
+  if (bytes && isZipBytes(bytes)) {
+    const entries = await extractZipEntries(bytes);
+    if (entries.length > 0) {
+      const archiveFiles: ArchivePayloadFile[] = entries.map((entry) => {
+        const pretty = prettifyPayload(entry.text);
+        return {
+          name: entry.name,
+          decoded: entry.text,
+          formatted: pretty.text,
+        };
+      });
+      const primary =
+        archiveFiles.find((f) => /(?:^|\/)body(?:\.|$)/i.test(f.name)) || archiveFiles[0]!;
+      const prettyPrimary = prettifyPayload(primary.decoded);
+      return {
+        raw: primary.decoded,
+        decoded: primary.decoded,
+        formatted: primary.formatted,
+        isBase64: wasBase64,
+        payloadType: prettyPrimary.type,
+        formattedChanged: true,
+        sizeBytes: bytes.byteLength,
+        archiveFiles,
+      };
+    }
+  }
+
+  if (bytes) {
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    return decodeAndFormatPayload(text);
+  }
+
+  return decodeAndFormatPayload(rawInput);
 }
 
 export class DataStoreClient {
@@ -498,16 +581,19 @@ export class DataStoreClient {
     const path = `/api/v1/DataStoreEntries(DataStoreName='${dsKey}',Id='${idKey}')/$value`;
     const candidateEndpoints = this.buildCandidateUrls(path);
 
-    let rawPayload = '';
+    let rawPayload: unknown = '';
     let fetched = false;
     let lastError: unknown = null;
 
     for (const url of candidateEndpoints) {
       try {
         const resp = await this.enqueue(() =>
-          CpiApiClient.fetch<string>(url, { headers: { Accept: '*/*' } })
+          CpiApiClient.fetch<ArrayBuffer | string>(url, {
+            headers: { Accept: '*/*' },
+            responseType: 'arrayBuffer',
+          })
         );
-        rawPayload = typeof resp === 'string' ? resp : JSON.stringify(resp);
+        rawPayload = resp;
         fetched = true;
         break;
       } catch (err) {
@@ -519,7 +605,7 @@ export class DataStoreClient {
       throw lastError;
     }
 
-    const formatted = decodeAndFormatPayload(rawPayload);
+    const formatted = await decodeCompressedDataStorePayload(rawPayload);
 
     return {
       ...formatted,

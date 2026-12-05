@@ -15,8 +15,8 @@ describe('Manifest V3 Schema & Asset Compliance', () => {
   });
 
   it('contains valid extension metadata', () => {
-    expect(manifest.name).toBe('IntegrationHelper for SAP Integration Suite');
-    expect(manifest.short_name).toBe('IntegrationHelper');
+    expect(manifest.name).toBe('Integration Sweet');
+    expect(manifest.short_name).toBe('Integration Sweet');
     expect(manifest.version).toBe('1.0.4');
     expect(manifest.description).toBeDefined();
   });

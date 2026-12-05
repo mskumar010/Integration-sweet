@@ -3,55 +3,45 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>IntegrationHelper</title>
+  <title>Integration Sweet</title>
   <link rel="stylesheet" href="./popup.css">
 </head>
 <body>
   <div class="popup-container">
     <header class="popup-header">
       <div class="popup-header-left">
-        <img src="/icons/icon-32.png" alt="Logo" class="popup-logo" />
-        <h1 class="popup-title">IntegrationHelper</h1>
+        <img src="/icons/icon-dark-32.png" alt="Integration Sweet Logo" class="popup-logo" />
+        <h1 class="popup-title">Integration Sweet</h1>
       </div>
       <span class="status-badge" id="popup-status">ACTIVE</span>
     </header>
 
-    <main style="display: flex; flex-direction: column; gap: 8px;">
-      <!-- Active Tenant Info Card -->
-      <div class="status-card" id="tenant-card">
-        <div class="info-row">
-          <span>Tenant:</span>
-          <span class="info-value" id="tenant-host">Detecting...</span>
-        </div>
-        <div class="info-row">
-          <span>Tier:</span>
-          <span class="tier-pill tier-DEV" id="tenant-tier">DEV</span>
-        </div>
-        <div class="info-row">
-          <span>Flow:</span>
-          <span class="info-value" id="active-flow">None Selected</span>
-        </div>
+    <div class="status-card" id="tenant-card">
+      <div class="info-row">
+        <span>Tenant:</span>
+        <span class="info-value" id="tenant-host">Detecting...</span>
       </div>
-
-      <!-- Action: Toggle Drawer -->
-      <button class="btn-toggle-drawer" id="btn-toggle-drawer">
-        <span>◨</span>
-        <span>Toggle Slide-Out Drawer</span>
-      </button>
-
-      <!-- Quick Navigation Shortcuts -->
-      <div class="quick-links-title">Quick Actions</div>
-      <div class="quick-links-grid">
-        <button class="quick-link-btn" id="link-monitor">Monitor</button>
-        <button class="quick-link-btn" id="link-design">Design</button>
-        <button class="quick-link-btn" id="link-keystore">Keystore</button>
-        <button class="quick-link-btn" id="link-queues">Queues</button>
+      <div class="info-row">
+        <span>Tier:</span>
+        <span class="tier-pill tier-UNKNOWN" id="tenant-tier">UNKNOWN</span>
       </div>
-    </main>
+      <div class="info-row">
+        <span>Flow:</span>
+        <span class="info-value" id="active-flow">Overview</span>
+      </div>
+    </div>
+
+    <button class="btn-toggle-drawer" id="btn-toggle-drawer" type="button">
+      <span>Open / Toggle Side Drawer</span>
+    </button>
+
+    <p class="popup-hint" id="popup-hint">
+      All workspace tools (Messages, Recent, Links, Converter, Settings) live inside the on-page drawer.
+    </p>
 
     <footer class="popup-footer">
-      <span id="popup-version">v1.0.0</span>
-      <span>Chrome MV3 Ready</span>
+      <span id="popup-version">v1.0.4</span>
+      <span>Chrome MV3</span>
     </footer>
   </div>
   <script type="module" src="./popup.ts"></script>

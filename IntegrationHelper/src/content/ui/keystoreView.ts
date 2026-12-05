@@ -7,6 +7,7 @@
 
 import { KeystoreMonitor, type KeystoreEntry, type KeystoreSummary, type KeystoreStatus } from '../cpi/keystoreMonitor';
 import { logger } from '../../common/logger';
+import { clearAndAppend, el } from './dom';
 
 export class KeystoreView {
   private container: HTMLElement | null = null;
@@ -36,11 +37,19 @@ export class KeystoreView {
    */
   private renderLoading(): void {
     if (!this.container) return;
-    this.container.innerHTML = `
-      <div class="ih-keystore-loading" role="status" aria-live="polite" style="padding: 24px; text-align: center; color: var(--ih-text-muted, #6b7280);">
-        <span>Loading Keystore entries...</span>
-      </div>
-    `;
+    clearAndAppend(
+      this.container,
+      el(
+        'div',
+        {
+          className: 'ih-keystore-loading',
+          role: 'status',
+          'aria-live': 'polite',
+          style: 'padding: 24px; text-align: center; color: var(--ih-text-muted, #6b7280);',
+        },
+        el('span', { textContent: 'Loading Keystore entries...' })
+      )
+    );
   }
 
   /**
@@ -48,14 +57,25 @@ export class KeystoreView {
    */
   private renderError(message: string): void {
     if (!this.container) return;
-    this.container.innerHTML = `
-      <div class="ih-keystore-error" role="alert" style="padding: 24px; text-align: center; color: #bb0000;">
-        <p>${message}</p>
-        <button class="ih-btn ih-btn-refresh" style="margin-top: 12px; padding: 6px 12px; cursor: pointer;">Retry</button>
-      </div>
-    `;
-    const retryBtn = this.container.querySelector('.ih-btn-refresh');
-    retryBtn?.addEventListener('click', () => this.refresh(true));
+    const retryBtn = el('button', {
+      className: 'ih-btn ih-btn-refresh',
+      style: 'margin-top: 12px; padding: 6px 12px; cursor: pointer;',
+      textContent: 'Retry',
+    });
+    retryBtn.addEventListener('click', () => this.refresh(true));
+    clearAndAppend(
+      this.container,
+      el(
+        'div',
+        {
+          className: 'ih-keystore-error',
+          role: 'alert',
+          style: 'padding: 24px; text-align: center; color: #bb0000;',
+        },
+        el('p', { textContent: message }),
+        retryBtn
+      )
+    );
   }
 
   /**
@@ -79,7 +99,7 @@ export class KeystoreView {
 
     const filtered = this.getFilteredEntries();
 
-    this.container.innerHTML = '';
+    this.container.replaceChildren();
     const root = document.createElement('div');
     root.className = 'ih-keystore-container';
     root.style.display = 'flex';
@@ -276,7 +296,7 @@ export class KeystoreView {
    * Populates tbody rows.
    */
   private populateRows(tbody: HTMLElement, entries: KeystoreEntry[]): void {
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
     if (entries.length === 0) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
@@ -348,7 +368,7 @@ export class KeystoreView {
    */
   public destroy(): void {
     if (this.container) {
-      this.container.innerHTML = '';
+      this.container.replaceChildren();
       this.container = null;
     }
   }

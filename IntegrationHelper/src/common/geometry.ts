@@ -23,6 +23,13 @@ export interface BadgePlacement {
   segmentIndex: number;
 }
 
+export interface RectBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /**
  * Computes Euclidean distance between two 2D points.
  */
@@ -272,13 +279,28 @@ export function extractSegments(points: Point[]): Segment[] {
   return segments;
 }
 
+function boxesOverlap(a: RectBox, b: RectBox): boolean {
+  return !(
+    a.x + a.width <= b.x ||
+    b.x + b.width <= a.x ||
+    a.y + a.height <= b.y ||
+    b.y + b.height <= a.y
+  );
+}
+
 /**
  * Computes optimal badge placement on an SVG path:
- * 1. Finds the longest straight segment.
- * 2. If length >= minLength (default 40px), picks its midpoint.
- * 3. Returns the midpoint and normal vector for collision offset.
+ * 1. Prefers the longest straight segment with length >= minLength (default 40px);
+ *    falls back to the longest segment overall if none exceeds minLength.
+ * 2. Places the badge at the segment midpoint.
+ * 3. If obstacleBoxes (e.g. .sequenceFlowLabel) overlap the badge footprint,
+ *    displaces along the segment normal (+16px / -16px / +24px) to clear labels.
  */
-export function calculateBadgePlacement(d: string, _minLength = 40): BadgePlacement | null {
+export function calculateBadgePlacement(
+  d: string,
+  minLength = 40,
+  obstacleBoxes: RectBox[] = []
+): BadgePlacement | null {
   const points = parseSvgPathPoints(d);
   const segments = extractSegments(points);
 
@@ -287,32 +309,67 @@ export function calculateBadgePlacement(d: string, _minLength = 40): BadgePlacem
   }
 
   const totalLength = segments.reduce((sum, s) => sum + s.length, 0);
-  // Ignore zero-length or sub-threshold stubs
   if (totalLength < 15) {
     return null;
   }
 
-  let longestIdx = 0;
+  // Prefer longest segment meeting minLength threshold; fall back to longest segment overall
+  let longestIdx = -1;
   let maxLen = -1;
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
-    if (seg && seg.length > maxLen) {
+    if (seg && seg.length >= minLength && seg.length > maxLen) {
       maxLen = seg.length;
       longestIdx = i;
     }
   }
 
-  const bestSegment = segments[longestIdx]!;
+  if (longestIdx === -1) {
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg && seg.length > maxLen) {
+        maxLen = seg.length;
+        longestIdx = i;
+      }
+    }
+  }
 
-  // Midpoint of the longest segment ensures stable placement along the flow line without jumping to (0, 0)
+  const bestSegment = segments[longestIdx]!;
   const midpoint: Point = {
     x: (bestSegment.start.x + bestSegment.end.x) / 2,
     y: (bestSegment.start.y + bestSegment.end.y) / 2,
   };
 
+  let chosenPoint = midpoint;
+  if (obstacleBoxes.length > 0) {
+    const badgeBoxAt = (pt: Point): RectBox => ({
+      x: pt.x - 16,
+      y: pt.y - 11,
+      width: 32,
+      height: 22,
+    });
+    const hitsAny = (pt: Point): boolean => {
+      const box = badgeBoxAt(pt);
+      return obstacleBoxes.some((obs) => boxesOverlap(box, obs));
+    };
+
+    if (hitsAny(midpoint)) {
+      const candidates = [
+        offsetAlongNormal(midpoint, bestSegment.unitNormal, 16),
+        offsetAlongNormal(midpoint, bestSegment.unitNormal, -16),
+        offsetAlongNormal(midpoint, bestSegment.unitNormal, 26),
+        offsetAlongNormal(midpoint, bestSegment.unitNormal, -26),
+      ];
+      const clear = candidates.find((c) => !hitsAny(c));
+      if (clear) {
+        chosenPoint = clear;
+      }
+    }
+  }
+
   return {
-    point: midpoint,
+    point: chosenPoint,
     normal: bestSegment.unitNormal,
     segmentLength: bestSegment.length,
     segmentIndex: longestIdx,

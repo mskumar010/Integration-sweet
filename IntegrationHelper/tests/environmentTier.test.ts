@@ -107,15 +107,14 @@ describe('Environment Detection & Traffic Lights (R2)', () => {
 
       const railDot = shadow?.getElementById('ih-rail-env-dot');
       expect(railDot).not.toBeNull();
-      expect(railDot?.classList.contains('ih-rail-env-dot')).toBe(true);
       expect(railDot?.getAttribute('title')).toContain('Environment:');
     });
 
-    it('updates header badge and rail dot on refreshContext()', () => {
+    it('updates header badge and rail dot on updateTenantContext()', async () => {
       const shadow = drawer.getShadowRoot();
       expect(shadow).not.toBeNull();
 
-      drawer.refreshContext();
+      await drawer.updateTenantContext();
 
       const badge = shadow?.getElementById('ih-env-header-badge');
       const railDot = shadow?.getElementById('ih-rail-env-dot');

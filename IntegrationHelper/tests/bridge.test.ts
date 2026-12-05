@@ -12,7 +12,6 @@ describe('MAIN-World PageBridge Subsystem (M1 / F1)', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    delete (window as unknown as { __IH_PAGE_BRIDGE_INITIALIZED__?: boolean }).__IH_PAGE_BRIDGE_INITIALIZED__;
     initPageBridge();
   });
 
@@ -33,10 +32,21 @@ describe('MAIN-World PageBridge Subsystem (M1 / F1)', () => {
       },
     };
 
-    // Post apply-changes message
+    // Register session nonce via initial ping handshake
     window.postMessage(
       {
         source: 'integration-helper-content',
+        nonce: 'session-nonce-1',
+        action: 'ping',
+      },
+      '*'
+    );
+    await waitForHappyDom();
+
+    window.postMessage(
+      {
+        source: 'integration-helper-content',
+        nonce: 'session-nonce-1',
         action: 'apply-changes',
       },
       '*'
@@ -44,7 +54,19 @@ describe('MAIN-World PageBridge Subsystem (M1 / F1)', () => {
 
     await waitForHappyDom();
 
-    expect(applyChangesMock).toHaveBeenCalled();
+    expect(applyChangesMock).toHaveBeenCalledTimes(1);
+
+    // Reject forged messages without matching nonce
+    window.postMessage(
+      {
+        source: 'integration-helper-content',
+        nonce: 'spoofed-nonce',
+        action: 'apply-changes',
+      },
+      '*'
+    );
+    await waitForHappyDom();
+    expect(applyChangesMock).toHaveBeenCalledTimes(1);
   });
 
   it('safely tolerates apply-changes when sap is not available on host window', async () => {
@@ -54,6 +76,7 @@ describe('MAIN-World PageBridge Subsystem (M1 / F1)', () => {
       window.postMessage(
         {
           source: 'integration-helper-content',
+          nonce: 'session-nonce-1',
           action: 'apply-changes',
         },
         '*'
@@ -70,7 +93,7 @@ describe('MAIN-World PageBridge Subsystem (M1 / F1)', () => {
     window.postMessage(
       {
         source: 'integration-helper-content',
-        nonce: 'test-nonce-123',
+        nonce: 'session-nonce-1',
         action: 'ping',
       },
       '*'
@@ -84,7 +107,7 @@ describe('MAIN-World PageBridge Subsystem (M1 / F1)', () => {
     });
 
     expect(pongCall).toBeDefined();
-    expect(pongCall![0].data.nonce).toBe('test-nonce-123');
+    expect(pongCall![0].data.nonce).toBe('session-nonce-1');
 
     window.removeEventListener('message', messageListener);
   });

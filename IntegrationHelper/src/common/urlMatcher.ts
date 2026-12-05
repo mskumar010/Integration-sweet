@@ -112,13 +112,15 @@ export function isCpiInjectedUrl(
 const CPI_COLLECTION_URI_REGEX = /\/contentpackage\/(?<artifactId>[0-9a-zA-Z_\-.]+)/;
 
 const CPI_ARTIFACT_URI_REGEX: [RegExp, string][] = [
-  [/\/integrationflows\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'IFlow'],
-  [/\/odataservices\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'ODATA_API'],
-  [/\/restapis\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'REST_API'],
-  [/\/soapapis\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'SOAP_API'],
-  [/\/valuemappings\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Value_Mapping'],
-  [/\/scriptcollections\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Script_Collection'],
-  [/\/messagemappings\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Message_Mapping'],
+  [/\/integrationflows?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'IFlow'],
+  [/\/odataservices?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'ODATA_API'],
+  [/\/restapis?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'REST_API'],
+  [/\/soapapis?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'SOAP_API'],
+  [/\/apis?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'API'],
+  [/\/mcpservers?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'MCP_Server'],
+  [/\/valuemappings?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Value_Mapping'],
+  [/\/scriptcollections?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Script_Collection'],
+  [/\/messagemappings?\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Message_Mapping'],
   [/\/resources\/mapping\/(?<artifactId>[0-9a-zA-Z_\-.]+\.mmap)/, 'M_Mapping'],
   [/\/resources\/mapping\/(?<artifactId>[0-9a-zA-Z_\-.]+\.opmap)/, 'Operation_Mapping'],
   [/\/resources\/script\/(?<artifactId>[0-9a-zA-Z_\-.]+)/, 'Script'],
@@ -131,6 +133,7 @@ const CPI_ARTIFACT_URI_REGEX: [RegExp, string][] = [
  */
 export function detectCpiArtifact(url: string): ArtifactInfo | null {
   if (!url) return null;
+  if (/\/(?:shell\/)?monitoring\//i.test(url)) return null;
 
   for (const [regex, artifactType] of CPI_ARTIFACT_URI_REGEX) {
     const match = url.match(regex);

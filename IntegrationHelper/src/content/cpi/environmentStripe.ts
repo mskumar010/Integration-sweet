@@ -21,7 +21,7 @@ export class EnvironmentStripe {
     const stripe = document.createElement('div');
     stripe.id = 'ih-env-stripe';
     stripe.setAttribute('data-env-tier', tier);
-    stripe.title = `IntegrationHelper: Environment [${tier}] (${window.location.host})`;
+    stripe.title = `Integration Sweet: Environment [${tier}] (${window.location.host})`;
 
     Object.assign(stripe.style, {
       position: 'fixed',
@@ -39,6 +39,20 @@ export class EnvironmentStripe {
     document.body.appendChild(stripe);
     this.stripeEl = stripe;
     logger.info(`[EnvironmentStripe] Injected 3px stripe for environment [${tier}] (${color}).`);
+  }
+
+  public static setColor(color: string, tierLabel?: string): void {
+    if (!this.stripeEl && !document.getElementById('ih-env-stripe')) {
+      this.inject();
+    }
+    const target = this.stripeEl || document.getElementById('ih-env-stripe');
+    if (!target) return;
+    target.style.backgroundColor = color;
+    target.style.boxShadow = `0 1px 4px ${color}80`;
+    if (tierLabel) {
+      target.setAttribute('data-env-tier', tierLabel);
+      target.title = `Integration Sweet: Environment [${tierLabel}] (${window.location.host})`;
+    }
   }
 
   public static remove(): void {

@@ -199,23 +199,36 @@ export class KeystoreMonitor {
   /**
    * Fetches keystore entries from SAP CPI OData endpoint with caching and fallback.
    */
-  public static async fetchSummary(forceRefresh = false): Promise<KeystoreSummary> {
+  public static async fetchSummary(
+    forceRefresh = false,
+    urlExtension = '',
+    signal?: AbortSignal
+  ): Promise<KeystoreSummary> {
     const now = Date.now();
     if (!forceRefresh && this.cache && now - this.lastFetchTime < this.cacheTtlMs) {
       return this.cache;
     }
 
-    const candidateEndpoints = [
-      '/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType',
-      '/itspaces/odata/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType',
-    ];
+    const ext = urlExtension ? `${urlExtension.replace(/^\/+|\/+$/g, '')}/` : '';
+    const candidateEndpoints = Array.from(
+      new Set([
+        `/${ext}odata/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType`,
+        '/odata/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType',
+        '/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType',
+        '/itspaces/odata/api/v1/KeystoreEntries?$format=json&$select=Alias,ValidNotAfter,ValidNotBefore,KeyType',
+      ])
+    );
 
     let rawList: RawKeystoreItem[] = [];
     let lastError: unknown = null;
 
     for (const endpoint of candidateEndpoints) {
+      if (signal?.aborted) break;
       try {
-        const resp = await CpiApiClient.fetch<{ d?: { results?: RawKeystoreItem[] } } | RawKeystoreItem[]>(endpoint);
+        const resp = await CpiApiClient.fetch<{ d?: { results?: RawKeystoreItem[] } } | RawKeystoreItem[]>(
+          endpoint,
+          { signal }
+        );
         if (resp && typeof resp === 'object') {
           if ('d' in resp && resp.d && Array.isArray(resp.d.results)) {
             rawList = resp.d.results;

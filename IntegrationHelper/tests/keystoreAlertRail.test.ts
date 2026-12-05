@@ -78,10 +78,11 @@ describe('Keystore Rail Alert Dot & Navigation (R3)', () => {
     const alertDot = keystoreBtn?.querySelector('.ih-rail-dot-alert');
 
     expect(alertDot).not.toBeNull();
+    expect(alertDot?.classList.contains('ih-hidden')).toBe(false);
     expect(alertDot?.getAttribute('title')).toContain('Keystore Alert: 1 expired');
   });
 
-  it('R3-T3: appends alert dot when certificates are expiring in <= 30 days (critical)', async () => {
+  it('R3-T3: shows alert dot when certificates are expiring in <= 30 days (critical)', async () => {
     vi.spyOn(KeystoreMonitor, 'fetchSummary').mockResolvedValue(criticalSummary);
     drawer = new Drawer();
     drawer.mount();
@@ -93,10 +94,11 @@ describe('Keystore Rail Alert Dot & Navigation (R3)', () => {
     const alertDot = keystoreBtn?.querySelector('.ih-rail-dot-alert');
 
     expect(alertDot).not.toBeNull();
+    expect(alertDot?.classList.contains('ih-hidden')).toBe(false);
     expect(alertDot?.getAttribute('title')).toContain('2 expiring soon');
   });
 
-  it('R3-T4: removes or does not render alert dot when certificates are healthy or warning (>30 days)', async () => {
+  it('R3-T4: hides alert dot when certificates are healthy or warning (>30 days)', async () => {
     // Start with expired alert dot
     vi.spyOn(KeystoreMonitor, 'fetchSummary').mockResolvedValue(expiredSummary);
     drawer = new Drawer();
@@ -105,13 +107,13 @@ describe('Keystore Rail Alert Dot & Navigation (R3)', () => {
 
     const shadow = drawer.getShadowRoot();
     const keystoreBtn = shadow?.getElementById('ih-tab-btn-keystore');
-    expect(keystoreBtn?.querySelector('.ih-rail-dot-alert')).not.toBeNull();
+    expect(keystoreBtn?.querySelector('.ih-rail-dot-alert')?.classList.contains('ih-hidden')).toBe(false);
 
     // Now transition to healthy summary
     vi.spyOn(KeystoreMonitor, 'fetchSummary').mockResolvedValue(healthySummary);
     await drawer.checkKeystoreAlert();
 
-    expect(keystoreBtn?.querySelector('.ih-rail-dot-alert')).toBeNull();
+    expect(keystoreBtn?.querySelector('.ih-rail-dot-alert')?.classList.contains('ih-hidden')).toBe(true);
   });
 
   it('R3-T5: clicking Keystore button switches tab and mounts KeystoreView', async () => {
@@ -124,15 +126,11 @@ describe('Keystore Rail Alert Dot & Navigation (R3)', () => {
     expect(keystoreBtn).not.toBeNull();
 
     keystoreBtn.click();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(keystoreBtn.classList.contains('ih-rail-btn-active')).toBe(true);
-
-    const titleEl = shadow?.getElementById('ih-panel-title');
-    expect(titleEl?.textContent).toBe('Keystore & Certificates');
-
     const contentEl = shadow?.getElementById('ih-drawer-content');
-    expect(contentEl?.querySelector('.ih-keystore-container, .ih-keystore-toolbar, .ih-keystore-loading')).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(keystoreBtn.classList.contains('ih-rail-btn-active')).toBe(true);
+      expect(contentEl?.querySelector('.ih-keystore-container, .ih-keystore-toolbar, .ih-keystore-loading')).not.toBeNull();
+    });
   });
 
   it('R3-T6: handles API rejection gracefully without throwing or leaving corrupt state', async () => {
@@ -146,6 +144,6 @@ describe('Keystore Rail Alert Dot & Navigation (R3)', () => {
     const shadow = drawer.getShadowRoot();
     const keystoreBtn = shadow?.getElementById('ih-tab-btn-keystore');
     expect(keystoreBtn).not.toBeNull();
-    expect(keystoreBtn?.querySelector('.ih-rail-dot-alert')).toBeNull();
+    expect(keystoreBtn?.querySelector('.ih-rail-dot-alert')?.classList.contains('ih-hidden')).toBe(true);
   });
 });

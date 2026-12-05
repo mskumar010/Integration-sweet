@@ -157,7 +157,7 @@ describe('Splitter Iteration Scrubber Pill on Canvas (R4)', () => {
     expect(text.textContent).toBe('Trace 2/2');
   });
 
-  it('R4-T6: active iteration is passed to TraceModal.show and onBadgeClick when badge is clicked', () => {
+  it('R4-T6: active iteration is passed to TraceModal.show and onBadgeClick when badge is clicked', async () => {
     const iterations: CpiTraceRunStep[] = [
       { StepId: 'SplitStep', ModelStepId: 'SplitStep', ChildCount: 1, Error: false },
       { StepId: 'SplitStep', ModelStepId: 'SplitStep', ChildCount: 2, Error: false },
@@ -184,6 +184,7 @@ describe('Splitter Iteration Scrubber Pill on Canvas (R4)', () => {
 
     // Click badge envelope
     badge.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 25));
 
     expect(showSpy).toHaveBeenCalledWith(
       expect.objectContaining({

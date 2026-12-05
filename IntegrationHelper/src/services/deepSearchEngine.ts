@@ -80,6 +80,23 @@ export interface SearchOptions {
   caseSensitive?: boolean;
 }
 
+const SENSITIVE_KEY_RE =
+  /(?:pass(?:word|phrase)?|secret|private[_\s-]?key|api[_\s-]?key|access[_\s-]?token|auth[_\s-]?token|client[_\s-]?secret|credential)/i;
+const URL_CREDENTIALS_RE = /([a-z][a-z0-9+.-]*:\/\/[^:\s/@]+:)([^@\s/]+)(@)/gi;
+const QUERY_SECRET_RE =
+  /([?&](?:password|passwd|pwd|secret|token|apikey|api_key|client_secret)=)([^&#\s"']+)/gi;
+
+export function isSensitiveKeyName(key: string): boolean {
+  return SENSITIVE_KEY_RE.test(key || '');
+}
+
+export function redactSensitiveText(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(URL_CREDENTIALS_RE, '$1[REDACTED]$3')
+    .replace(QUERY_SECRET_RE, '$1[REDACTED]');
+}
+
 export class DeepSearchEngine {
   private iflows: Map<
     string,
@@ -399,7 +416,7 @@ export class DeepSearchEngine {
       let snippet = line.substring(start, end).trim();
       if (start > 0) snippet = '...' + snippet;
       if (end < line.length) snippet = snippet + '...';
-      return snippet;
+      return redactSensitiveText(snippet);
     };
 
     for (const { bundle, summary } of this.iflows.values()) {
@@ -446,7 +463,7 @@ export class DeepSearchEngine {
             packageId: bundle.packageId,
             matchedIn: 'channel',
             channelName: ch.name,
-            snippet: `Channel [${ch.name}] type: ${ch.componentType}, endpoint: ${ch.endpoint}`,
+            snippet: `Channel [${ch.name}] type: ${ch.componentType}, endpoint: ${redactSensitiveText(ch.endpoint)}`,
             details: { channelId: ch.id, direction: ch.direction },
           });
         }
@@ -455,6 +472,7 @@ export class DeepSearchEngine {
         for (const [key, val] of Object.entries(ch.properties)) {
           if (results.length >= maxResults) break;
           if (testString(key) || testString(val)) {
+            const safeVal = isSensitiveKeyName(key) ? '[REDACTED]' : redactSensitiveText(val);
             results.push({
               iflowId: bundle.id,
               iflowName: bundle.name,
@@ -462,8 +480,8 @@ export class DeepSearchEngine {
               matchedIn: 'property',
               channelName: ch.name,
               propertyName: key,
-              snippet: `Property in [${ch.name}]: ${key} = ${val}`,
-              details: { key, value: val },
+              snippet: `Property in [${ch.name}]: ${key} = ${safeVal}`,
+              details: { key, value: safeVal },
             });
           }
         }

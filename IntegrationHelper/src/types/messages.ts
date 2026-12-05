@@ -1,5 +1,5 @@
 /**
- * Typed messaging contracts for IntegrationHelper.
+ * Typed messaging contracts for Integration Sweet.
  * Covers Content Script (Isolated World) <-> Main-World Bridge (MAIN World)
  * and internal extension message passing.
  */

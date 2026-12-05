@@ -8,31 +8,38 @@ import { packageExtension } from '../scripts/package.mjs';
 describe('Chrome Extension Zip Packaging (R1)', () => {
   const rootDir = path.resolve(__dirname, '..');
   const distDir = path.resolve(rootDir, 'dist');
-  const rootZip = path.resolve(rootDir, 'IntegrationHelper.zip');
-  const distZip = path.resolve(distDir, 'IntegrationHelper.zip');
+  let generatedZip = '';
+  let generatedDistZip = '';
 
-  it('packageExtension() creates IntegrationHelper.zip in root and dist', () => {
-    // Ensure dist exists with manifest.json
+  it('packageExtension() creates a single timestamped IntegrationSweet-YYMMDDHHmm.zip in root and dist', () => {
     expect(fs.existsSync(path.join(distDir, 'manifest.json'))).toBe(true);
 
     const result = packageExtension();
-    expect(result.outZip).toBe(rootZip);
-    expect(result.distZip).toBe(distZip);
+    generatedZip = result.outZip;
+    generatedDistZip = result.distZip;
 
-    expect(fs.existsSync(rootZip)).toBe(true);
-    expect(fs.existsSync(distZip)).toBe(true);
-    expect(fs.statSync(rootZip).size).toBeGreaterThan(1000);
-    expect(fs.statSync(distZip).size).toBe(fs.statSync(rootZip).size);
+    expect(result.zipName).toMatch(/^IntegrationSweet-\d{10}\.zip$/);
+    expect(fs.existsSync(generatedZip)).toBe(true);
+    expect(fs.existsSync(generatedDistZip)).toBe(true);
+    expect(fs.statSync(generatedZip).size).toBeGreaterThan(1000);
+    expect(fs.statSync(generatedDistZip).size).toBe(fs.statSync(generatedZip).size);
+
+    const rootZips = fs.readdirSync(rootDir).filter((f) => /^(?:IntegrationHelper|IntegrationSuite|IntegrationSweet).*\.zip$/i.test(f));
+    const distZips = fs.readdirSync(distDir).filter((f) => /^(?:IntegrationHelper|IntegrationSuite|IntegrationSweet).*\.zip$/i.test(f));
+    expect(rootZips).toEqual([result.zipName]);
+    expect(distZips).toEqual([result.zipName]);
+    expect(fs.existsSync(result.stableChromeZip)).toBe(true);
+    expect(fs.existsSync(result.stableFirefoxZip)).toBe(true);
+    expect(fs.statSync(result.stableChromeZip).size).toBe(fs.statSync(generatedZip).size);
   });
 
   it('zip archive passes unzip integrity test without errors', () => {
-    const testResult = execSync(`unzip -t "${rootZip}"`, { encoding: 'utf-8' });
+    const testResult = execSync(`unzip -t "${generatedZip}"`, { encoding: 'utf-8' });
     expect(testResult).toContain('No errors detected');
   });
 
   it('zip archive contains manifest.json at the archive root', () => {
-    const listing = execSync(`unzip -l "${rootZip}"`, { encoding: 'utf-8' });
-    // manifest.json must appear at root level (not dist/manifest.json or ./manifest.json)
+    const listing = execSync(`unzip -l "${generatedZip}"`, { encoding: 'utf-8' });
     const lines = listing.split('\n');
     const manifestLine = lines.find((line) => line.trim().endsWith('manifest.json'));
 
@@ -41,10 +48,12 @@ describe('Chrome Extension Zip Packaging (R1)', () => {
     expect(manifestLine).not.toMatch(/dist\/manifest\.json/);
   });
 
-  it('zip archive includes background, content, and popup entrypoints', () => {
-    const listing = execSync(`unzip -l "${rootZip}"`, { encoding: 'utf-8' });
+  it('zip archive includes background, content, popup, and converterModal lazy chunk', () => {
+    const listing = execSync(`unzip -l "${generatedZip}"`, { encoding: 'utf-8' });
     expect(listing).toContain('background/index.js');
     expect(listing).toContain('content/index.js');
     expect(listing).toContain('popup/index.html');
+    expect(listing).toContain('content/chunks/converterModal.js');
+    expect(listing).not.toContain('converter/index.html');
   });
 });

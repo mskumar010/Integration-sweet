@@ -1,8 +1,18 @@
-CPI-Helper-Chrome-Extension-dev
-Dark-CPI-Web-Extension
+# Reference upstream repositories (local only)
+CPI-Helper-Chrome-Extension-dev/
+Dark-CPI-Web-Extension/
+Dark-CPI-Web-Extension-Master/
+
+# Dependencies & local tooling
 node_modules/
 .node/
-dist/
-*.zip
 .vite/
 .DS_Store
+
+# Build outputs & transient zips (keep releases/*.zip for direct README download)
+dist/
+dist-firefox/
+IntegrationHelper/dist/
+IntegrationHelper/dist-firefox/
+*.zip
+!releases/*.zip

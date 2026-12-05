@@ -1,9 +1,11 @@
 /**
- * IntegrationHelper Navigation Manager.
+ * Integration Sweet Navigation Manager.
  * Generates structured SAP Integration Suite navigation targets and deep links
  * for Monitor Message Processing, Manage Integration Content, and Package Design.
  * Provides a clean dispatch abstraction supporting tab opening and future modal display.
  */
+
+import { encodeMonitorFilter, buildPackagePath } from './jumpTargets';
 
 export type NavigationTargetType =
   | 'MONITOR_MESSAGES'
@@ -48,11 +50,118 @@ export type ModalNavigationHandler = (targetUrl: string, target?: NavigationTarg
  */
 export function normalizeUrlExtension(ext?: string): string {
   if (!ext) return '';
-  let cleaned = ext.trim().replace(/^\/+/, '');
+  const cleaned = ext.trim().replace(/^\/+/, '');
   if (cleaned && !cleaned.endsWith('/')) {
-    cleaned += '/';
+    return `${cleaned}/`;
   }
   return cleaned;
+}
+
+const SAVE_BUTTON_TITLES = new Set(['save', 'speichern']);
+const EDIT_BUTTON_TITLES = new Set(['edit', 'bearbeiten']);
+
+/** Extracts SAP CPI shell area ("design", "monitoring", ...) from a pathname. */
+export function getShellArea(pathname: string): string {
+  return pathname.match(/^(?:\/itspaces)?\/shell\/([^/?]+)/)?.[1] || '';
+}
+
+function isButtonVisible(btn: HTMLElement, hasLayout: boolean): boolean {
+  if (btn.hidden || btn.style.display === 'none' || btn.getAttribute('aria-hidden') === 'true') {
+    return false;
+  }
+  if (hasLayout) {
+    return btn.offsetParent !== null;
+  }
+  return true;
+}
+
+/**
+ * Matches CPI Helper's edit-mode guard:
+ * An open non-Package artifact editor is in edit mode if Save/Speichern is visible
+ * and Edit/Bearbeiten is not visible (English & German UI), or URL contains edit=true.
+ */
+export function isEditorInEditMode(opts: {
+  activeArtifactId?: string | null;
+  activeArtifactType?: string;
+  href?: string;
+  doc?: Document;
+}): boolean {
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);
+  const href = opts.href ?? (typeof window !== 'undefined' ? window.location.href : '');
+
+  if (href.includes('?edit=true') || href.includes('#edit=true')) {
+    return true;
+  }
+  if (!opts.activeArtifactId || opts.activeArtifactType === 'Package' || !doc) {
+    return false;
+  }
+
+  const bodyRect = doc.body?.getBoundingClientRect?.();
+  const hasLayout = Boolean(bodyRect && bodyRect.width > 0);
+  const buttons = Array.from(doc.querySelectorAll('button'));
+  const visibleTitles = buttons
+    .filter((btn) => isButtonVisible(btn, hasLayout))
+    .map((btn) => String(btn.title || btn.textContent || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  return (
+    visibleTitles.some((t) => SAVE_BUTTON_TITLES.has(t)) &&
+    !visibleTitles.some((t) => EDIT_BUTTON_TITLES.has(t))
+  );
+}
+
+/**
+ * Performs CPI-Helper-equivalent SPA navigation:
+ * - Modifier clicks open in a new tab safely.
+ * - Blocks in-tab navigation during active artifact Edit Mode.
+ * - Uses history.pushState + PopStateEvent within the same SAP /shell/<area>/
+ *   and falls back to location.assign across shell areas or origins.
+ */
+export function performSpaNavigation(
+  targetUrl: string,
+  opts: {
+    activeArtifactId?: string | null;
+    activeArtifactType?: string;
+    event?: MouseEvent;
+    onEditBlocked?: () => void;
+    doc?: Document;
+  } = {}
+): 'new-tab' | 'blocked-edit' | 'pushstate' | 'reload' | 'noop' {
+  if (!targetUrl || typeof window === 'undefined') return 'noop';
+
+  const ev = opts.event;
+  if (ev && (ev.button > 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) {
+    ev.preventDefault();
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    return 'new-tab';
+  }
+
+  if (
+    isEditorInEditMode({
+      activeArtifactId: opts.activeArtifactId,
+      activeArtifactType: opts.activeArtifactType,
+      doc: opts.doc,
+    })
+  ) {
+    ev?.preventDefault();
+    opts.onEditBlocked?.();
+    return 'blocked-edit';
+  }
+
+  const current = new URL(window.location.href);
+  const target = new URL(targetUrl, current.href);
+  if (target.origin !== current.origin || getShellArea(target.pathname) !== getShellArea(current.pathname)) {
+    window.location.assign(target.href);
+    return 'reload';
+  }
+
+  if (target.href !== current.href) {
+    window.history.pushState({}, '', `${target.pathname}${target.search}${target.hash}`);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    return 'pushstate';
+  }
+
+  return 'noop';
 }
 
 export class NavigationManager {
@@ -125,11 +234,7 @@ export class NavigationManager {
       time,
     };
 
-    if (runtimeLocationId) {
-      filterPayload['edge'] = { runtimeLocationId };
-    }
-
-    const encoded = encodeURIComponent(JSON.stringify(filterPayload));
+    const encoded = encodeMonitorFilter(runtimeLocationId, filterPayload);
     return `/${ext}shell/monitoring/Messages/${encoded}`;
   }
 
@@ -140,7 +245,7 @@ export class NavigationManager {
   public buildManageContentUrl(options: ManageContentOptions): string {
     const { artifactId, urlExtension = '' } = options;
     const ext = normalizeUrlExtension(urlExtension);
-    const encoded = encodeURIComponent(JSON.stringify({ artifact: artifactId }));
+    const encoded = encodeMonitorFilter(undefined, { artifact: artifactId });
     return `/${ext}shell/monitoring/Artifacts/${encoded}`;
   }
 
@@ -151,8 +256,9 @@ export class NavigationManager {
   public buildPackageDesignUrl(options: PackageDesignOptions): string {
     const { packageId, urlExtension = '', section = 'ARTIFACTS' } = options;
     const ext = normalizeUrlExtension(urlExtension);
+    const base = buildPackagePath(packageId).split('?')[0]!;
     const query = section ? `?section=${encodeURIComponent(section)}` : '';
-    return `/${ext}shell/design/contentpackage/${encodeURIComponent(packageId)}${query}`;
+    return `/${ext}${base.replace(/^\/+/, '')}${query}`;
   }
 
   /**

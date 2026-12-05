@@ -1,62 +1,104 @@
 /**
- * Artifact Unlock Manager.
- * Checks whether an artifact is locked by another user/session
- * and releases editing locks directly via /api/v1/Locks.
+ * SAP CPI Designtime Lock Manager.
+ * Queries /odata/api/v1/IntegrationDesigntimeLocks, matches ArtifactId,
+ * and deletes locks by ResourceId (matching CPI-Helper plugins/unlock.js).
  */
 
-import { CpiApiClient } from './api';
+import { CpiApiClient, encodeODataKey, parseODataTimestampMs } from './api';
+import { buildODataBase, type CpiQueryContext } from './messages';
 import { logger } from '../../common/logger';
+
+export interface DesigntimeLockRecord {
+  ResourceId?: string;
+  ArtifactId?: string;
+  ArtifactName?: string;
+  PackageName?: string;
+  CreatedBy?: string;
+  CreatedAt?: string;
+}
 
 export interface LockInfo {
   isLocked: boolean;
+  resourceId?: string;
+  artifactId?: string;
+  artifactName?: string;
+  packageName?: string;
   lockedBy?: string;
   lockedAt?: string;
-  lockId?: string;
+  lockedAtMs?: number | null;
 }
 
 export class UnlockManager {
   /**
-   * Checks if an artifact has an active edit lock.
+   * Lists all designtime locks and matches the target artifactId or packageId.
    */
-  public static async checkLock(artifactId: string): Promise<LockInfo> {
+  public static async checkLock(
+    artifactId: string,
+    ctx: CpiQueryContext = {}
+  ): Promise<LockInfo> {
     if (!artifactId) return { isLocked: false };
 
     try {
-      const url = `/api/v1/Locks('${encodeURIComponent(artifactId)}')?$format=json`;
-      const resp = await CpiApiClient.fetch<{ d?: { ResourceId?: string; UserId?: string; LockTime?: string } }>(url);
+      const base = buildODataBase(ctx);
+      const url = `${base}/IntegrationDesigntimeLocks?$format=json`;
+      const resp = await CpiApiClient.fetch<{ d?: { results?: DesigntimeLockRecord[] } }>(url, {
+        urlExtension: ctx.urlExtension,
+        signal: ctx.signal,
+      });
 
-      if (resp?.d?.ResourceId) {
+      const locks = resp?.d?.results || [];
+      const lock = locks.find((entry) => entry.ArtifactId === artifactId);
+
+      if (lock?.ResourceId) {
         return {
           isLocked: true,
-          lockedBy: resp.d.UserId,
-          lockedAt: resp.d.LockTime,
-          lockId: resp.d.ResourceId,
+          resourceId: lock.ResourceId,
+          artifactId: lock.ArtifactId,
+          artifactName: lock.ArtifactName,
+          packageName: lock.PackageName,
+          lockedBy: lock.CreatedBy,
+          lockedAt: lock.CreatedAt,
+          lockedAtMs: parseODataTimestampMs(lock.CreatedAt),
         };
       }
-    } catch {
-      // 404 means not locked
+    } catch (err) {
+      logger.debug(`[UnlockManager] checkLock failed for [${artifactId}]:`, err);
     }
 
     return { isLocked: false };
   }
 
   /**
-   * Unlocks an artifact by deleting its lock entity.
+   * Unlocks an artifact or package by deleting its IntegrationDesigntimeLocks(ResourceId='...') entity.
    */
-  public static async releaseLock(artifactId: string): Promise<boolean> {
-    if (!artifactId) return false;
+  public static async releaseLock(
+    artifactIdOrResourceId: string,
+    ctx: CpiQueryContext & { resourceId?: string } = {}
+  ): Promise<boolean> {
+    if (!artifactIdOrResourceId && !ctx.resourceId) return false;
 
     try {
-      const url = `/api/v1/Locks('${encodeURIComponent(artifactId)}')`;
+      let resourceId = ctx.resourceId;
+      if (!resourceId) {
+        const current = await this.checkLock(artifactIdOrResourceId, ctx);
+        resourceId = current.resourceId;
+      }
+      if (!resourceId) {
+        return false;
+      }
+
+      const base = buildODataBase(ctx);
+      const url = `${base}/IntegrationDesigntimeLocks(ResourceId='${encodeODataKey(resourceId)}')`;
       await CpiApiClient.fetch(url, {
         method: 'DELETE',
         useCsrf: true,
+        urlExtension: ctx.urlExtension,
       });
 
-      logger.info(`[UnlockManager] Successfully released lock for [${artifactId}]`);
+      logger.info(`[UnlockManager] Released designtime lock ResourceId=[${resourceId}]`);
       return true;
     } catch (err) {
-      logger.error(`[UnlockManager] Failed to release lock for [${artifactId}]:`, err);
+      logger.error(`[UnlockManager] Failed to release lock for [${artifactIdOrResourceId}]:`, err);
       return false;
     }
   }

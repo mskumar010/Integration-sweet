@@ -29,6 +29,19 @@ export interface ParsedIflwSummary {
   jmsQueues: Array<{ queueName: string; isDynamic: boolean; direction: string }>;
 }
 
+export interface BpmnSequenceFlow {
+  id: string;
+  name?: string;
+  sourceRef: string;
+  targetRef: string;
+}
+
+export interface BpmnTopology {
+  sequenceFlows: Map<string, BpmnSequenceFlow>;
+  outgoingByNode: Map<string, BpmnSequenceFlow[]>;
+  incomingByNode: Map<string, BpmnSequenceFlow[]>;
+}
+
 export class IflwParser {
   /**
    * Parses an .iflw XML string and returns extracted channels, endpoints, and scripts.
@@ -160,5 +173,63 @@ export class IflwParser {
     }
 
     return summary;
+  }
+
+  /**
+   * Extracts BPMN sequence flow topology (sourceRef -> sequenceFlow -> targetRef)
+   * from an .iflw XML document for deterministic inline trace edge resolution.
+   */
+  public static parseTopology(xmlContent: string): BpmnTopology {
+    const topology: BpmnTopology = {
+      sequenceFlows: new Map(),
+      outgoingByNode: new Map(),
+      incomingByNode: new Map(),
+    };
+
+    if (!xmlContent || typeof xmlContent !== 'string' || !xmlContent.trim()) {
+      return topology;
+    }
+
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlContent, 'text/xml');
+      if (doc.querySelector('parsererror')) {
+        return topology;
+      }
+
+      const allElements = Array.from(doc.getElementsByTagName('*'));
+      const sequenceFlowEls = allElements.filter(
+        (el) => el.localName === 'sequenceFlow' || el.tagName === 'sequenceFlow' || el.tagName.endsWith(':sequenceFlow')
+      );
+
+      for (const el of sequenceFlowEls) {
+        const id = el.getAttribute('id') || '';
+        const sourceRef = el.getAttribute('sourceRef') || '';
+        const targetRef = el.getAttribute('targetRef') || '';
+        if (!id || !sourceRef || !targetRef) continue;
+
+        const flow: BpmnSequenceFlow = {
+          id,
+          name: el.getAttribute('name') || undefined,
+          sourceRef,
+          targetRef,
+        };
+        topology.sequenceFlows.set(id, flow);
+
+        if (!topology.outgoingByNode.has(sourceRef)) {
+          topology.outgoingByNode.set(sourceRef, []);
+        }
+        topology.outgoingByNode.get(sourceRef)!.push(flow);
+
+        if (!topology.incomingByNode.has(targetRef)) {
+          topology.incomingByNode.set(targetRef, []);
+        }
+        topology.incomingByNode.get(targetRef)!.push(flow);
+      }
+    } catch {
+      // Graceful fallback
+    }
+
+    return topology;
   }
 }
