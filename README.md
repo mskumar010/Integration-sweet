@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="IntegrationHelper/public/icons/icon-128.png" alt="Integration Sweet Logo" width="84" height="84" />
+  <img src="IntegrationSweet/public/icons/icon-128.png" alt="Integration Sweet Logo" width="84" height="84" />
   <h1>Integration Sweet</h1>
   <p>A Manifest V3 browser extension for <strong>SAP Integration Suite (Cloud Integration / CPI)</strong> — inline BPMN tracing, message & payload inspection, dark mode, DataStore/Keystore monitors, Deep Search, and developer utilities.</p>
 
@@ -80,7 +80,7 @@
 Requires **Node.js 20+**.
 
 ```bash
-cd IntegrationHelper
+cd IntegrationSweet
 npm ci            # or npm install
 npm run typecheck # TypeScript strict check
 npm run lint      # Static security & MV3 hygiene checks
@@ -89,9 +89,9 @@ npm test          # Runs full Vitest suite (Happy-DOM + Node)
 ```
 
 Build outputs:
-- Unpacked Chrome / Edge extension: `IntegrationHelper/dist/`
-- Unpacked Firefox extension: `IntegrationHelper/dist-firefox/`
-- Timestamped archives: `IntegrationHelper/IntegrationSweet-YYMMDDHHmm.zip` and `IntegrationHelper/dist-firefox/IntegrationSweet-firefox-YYMMDDHHmm.zip`
+- Unpacked Chrome / Edge extension: `IntegrationSweet/dist/`
+- Unpacked Firefox extension: `IntegrationSweet/dist-firefox/`
+- Timestamped archives: `IntegrationSweet/IntegrationSweet-YYMMDDHHmm.zip` and `IntegrationSweet/dist-firefox/IntegrationSweet-firefox-YYMMDDHHmm.zip`
 - Direct-download archives: `releases/IntegrationSweet-chrome-edge.zip` and `releases/IntegrationSweet-firefox.zip`
 
 ---
