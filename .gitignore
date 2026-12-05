@@ -1,6 +1,6 @@
 # Reference upstream repositories (local only)
 Dark-CPI-Web-Extension-Master/
-
+CPI-Helper-Chrome-Extension-dev/
 # Dependencies & local tooling
 node_modules/
 .node/
